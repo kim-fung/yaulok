@@ -95,120 +95,6 @@ const rounded = (ctx: Ctx, x: number, y: number, w: number, h: number, r: number
   ctx.roundRect(x, y, w, h, r);
 };
 
-/** Letters bent from glass tubing: a coloured halo, the tube, then its white-hot middle. */
-function neonText(ctx: Ctx, text: string, x: number, y: number, size: number, color: string) {
-  ctx.font = `bold ${size}px ${HK_FONT}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.lineJoin = "round";
-  ctx.shadowColor = color;
-  ctx.shadowBlur = size * 0.22;
-  ctx.fillStyle = color;
-  ctx.globalAlpha = 0.72;
-  ctx.fillText(text, x, y);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = size * 0.055;
-  ctx.strokeText(text, x, y);
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = "rgba(255,255,255,0.5)";
-  ctx.lineWidth = size * 0.012;
-  ctx.strokeText(text, x, y);
-}
-
-export interface SignDesign { text: string; sub?: string; color: string; border: string; back: string }
-export const WIDE_SIGNS: SignDesign[] = [
-  { text: "金龍酒樓", sub: "GOLDEN DRAGON", color: "#ffcf3a", border: "#ff3a2f", back: "#2a0606" },
-  { text: "好運冰室", sub: "GOOD LUCK CAFE", color: "#5affc4", border: "#ff6fae", back: "#04211c" },
-  { text: "大押", sub: "PAWN", color: "#ff4a3a", border: "#48ff7a", back: "#0b1c0e" },
-  { text: "海鮮火鍋", sub: "SEAFOOD HOTPOT", color: "#5fc6ff", border: "#ffd23a", back: "#041628" },
-  { text: "歌廳", sub: "KARAOKE", color: "#ff62c8", border: "#7a6bff", back: "#1b0522" },
-  { text: "永昌金行", sub: "WING CHEONG GOLD", color: "#ffdf6a", border: "#ffdf6a", back: "#4a0a0a" },
-  { text: "雲吞麵", sub: "WONTON NOODLES", color: "#ff8a3a", border: "#ffe9b0", back: "#261003" },
-  { text: "麗華影樓", sub: "PHOTO STUDIO", color: "#c79bff", border: "#5affe0", back: "#140a26" },
-];
-export const TALL_SIGNS: SignDesign[] = ([
-  ["燒臘飯店", "#ff5a3a", "#ffd23a", "#260604"], ["跌打醫館", "#6affa0", "#ffffff", "#062012"], ["涼茶", "#8dff5a", "#ffb23a", "#0c1f05"],
-  ["珠寶鐘錶", "#ffe27a", "#ff4a4a", "#2b0a0a"], ["藥房", "#5ad0ff", "#ff5a5a", "#04182a"], ["粥麵", "#ffb03a", "#5affc4", "#241202"],
-  ["理髮", "#ff7ac0", "#7ad0ff", "#220818"], ["眼鏡", "#7affea", "#ffffff", "#052220"], ["電器行", "#6a9bff", "#ffd23a", "#060f2c"],
-  ["蛇羹", "#ff4a5e", "#7aff8a", "#250509"], ["餅店", "#ffd08a", "#ff7a5a", "#2a1206"], ["西藥", "#ff5a5a", "#ffffff", "#2a0505"],
-  ["茶餐廳", "#5affb0", "#ffde5a", "#05221a"], ["唱片", "#d58aff", "#ff62a8", "#1a0626"], ["海味", "#6ac8ff", "#6affc0", "#051a28"], ["旅館", "#ff8ad8", "#ffd23a", "#260a20"],
-] as const).map(([text, color, border, back]) => ({ text, color, border, back }));
-
-/** A plastic box with lamps inside and printed letters, as most newer signs are. */
-function lightBox(ctx: Ctx, x: number, y: number, w: number, h: number, { text, sub, color, border }: SignDesign, tall: boolean) {
-  const paper = new THREE.Color(color).lerp(new THREE.Color("#fff6e0"), 0.86).getStyle(), ink = new THREE.Color(border).lerp(new THREE.Color("#7a0f0c"), 0.75).multiplyScalar(0.6).getStyle();
-  ctx.fillStyle = paper;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = ink;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  if (tall) {
-    const gap = (h - 40) / text.length;
-    ctx.font = `900 ${Math.min(100, gap * 0.84)}px ${HK_FONT}`;
-    [...text].forEach((c, n) => ctx.fillText(c, x + w / 2, y + 20 + gap * (n + 0.53)));
-  } else {
-    ctx.fillRect(x, y + h * 0.74, w, h * 0.26);
-    ctx.font = `900 ${Math.min(150, (w * 0.86) / text.length)}px ${HK_FONT}`;
-    ctx.fillText(text, x + w / 2, y + h * 0.4);
-    ctx.fillStyle = paper;
-    ctx.font = "bold 40px Arial, sans-serif";
-    ctx.fillText(sub!, x + w / 2, y + h * 0.88, w * 0.9);
-  }
-  // Tubes show through, and the edges and joins are darker
-  for (let i = 0; i < 4; i++) {
-    const at = tall ? x + (w * (i + 0.5)) / 4 : y + (h * (i + 0.5)) / 4, r = (tall ? w : h) / 8;
-    const g = tall ? ctx.createLinearGradient(at - r, 0, at + r, 0) : ctx.createLinearGradient(0, at - r, 0, at + r);
-    for (const [stop, dark] of [[0, 0.24], [0.5, 0.04], [1, 0.24]]) g.addColorStop(stop, `rgba(30,18,8,${dark})`);
-    ctx.fillStyle = g;
-    if (tall) ctx.fillRect(at - r, y, r * 2, h);
-    else ctx.fillRect(x, at - r, w, r * 2);
-  }
-  ctx.fillStyle = "rgba(20,14,8,0.35)";
-  if (tall) ctx.fillRect(x, y + h / 2 - 1, w, 3);
-  else ctx.fillRect(x + w / 2 - 1, y, 3, h);
-  ctx.strokeStyle = "#3a3632";
-  ctx.lineWidth = 8;
-  ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
-}
-
-/** All the street signs in one picture: eight wide ones above sixteen tall ones. */
-export function signAtlas() {
-  return canvasTexture(2048, 1024, (ctx) => {
-    WIDE_SIGNS.forEach((sign, i) => {
-      const { text, sub, color, border, back } = sign, x = (i % 4) * 512, y = Math.floor(i / 4) * 256;
-      if (i % 3 === 1) return lightBox(ctx, x, y, 512, 256, sign, false);
-      ctx.fillStyle = back;
-      ctx.fillRect(x, y, 512, 256);
-      ctx.strokeStyle = border;
-      ctx.shadowColor = border;
-      ctx.shadowBlur = 16;
-      ctx.lineWidth = 7;
-      rounded(ctx, x + 14, y + 14, 484, 228, 22);
-      ctx.stroke();
-      ctx.lineWidth = 3;
-      rounded(ctx, x + 28, y + 28, 456, 200, 14);
-      ctx.stroke();
-      neonText(ctx, text, x + 256, y + 108, Math.min(124, 420 / text.length), color);
-      neonText(ctx, sub!, x + 256, y + 194, 30, border);
-    });
-    TALL_SIGNS.forEach((sign, i) => {
-      const { text, color, border, back } = sign, x = i * 128;
-      if (i % 3 === 1) return lightBox(ctx, x, 512, 128, 512, sign, true);
-      ctx.fillStyle = back;
-      ctx.fillRect(x, 512, 128, 512);
-      ctx.strokeStyle = border;
-      ctx.shadowColor = border;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = 5;
-      rounded(ctx, x + 9, 521, 110, 494, 16);
-      ctx.stroke();
-      const gap = 460 / text.length;
-      [...text].forEach((c, n) => neonText(ctx, c, x + 64, 540 + gap * (n + 0.5), Math.min(92, gap * 0.86), color));
-    });
-  });
-}
-
 /** In the order that tools/shops.ts photographs them, twice over. */
 const NAMES: [zh: string, en: string, back: string, ink: string][] = [
   ["祥記茶餐廳", "CHEUNG KEE CAFE", "#ece9dc", "#a8201a"], ["德興燒臘飯店", "TAK HING ROAST MEATS", "#a11c16", "#f4dc96"], ["萬安大藥房", "MAN ON DISPENSARY", "#f0f1ee", "#14613f"], ["豐收生果", "HARVEST FRUIT", "#1f5c36", "#f2e6a4"],
@@ -334,38 +220,38 @@ export const lookText = () => canvasTexture(512, 256, (ctx) => {
   ctx.moveTo(350, 74); ctx.lineTo(420, 74 - 44); ctx.lineTo(420, 60); ctx.lineTo(490, 60); ctx.lineTo(490, 88); ctx.lineTo(420, 88); ctx.lineTo(420, 74 + 44);
   ctx.fill();
 });
-/** The hand-lettered board that says where a minibus goes. */
-export function minibusBoard(zh: string, sub: string) {
-  return canvasTexture(512, 128, (ctx) => {
-    ctx.fillStyle = "#fbf7ea";
-    ctx.fillRect(0, 0, 512, 128);
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#d3201a";
-    ctx.font = `900 100px ${HK_FONT}`;
-    ctx.fillText(zh, 190, 66);
-    ctx.fillStyle = "#1b3fa0";
-    ctx.font = `800 44px ${HK_FONT}`;
-    ctx.fillText(sub, 420, 66);
-  });
-}
+/** The blind over a minibus windscreen that says where it goes, lit from behind. */
+export const minibusBoard = (zh: string, sub: string) => canvasTexture(512, 176, (ctx) => {
+  const lamp = ctx.createLinearGradient(0, 0, 0, 176);
+  for (const [at, tone] of [[0, "#1d1a16"], [0.5, "#2c2822"], [1, "#171512"]] as const) lamp.addColorStop(at, tone);
+  ctx.fillStyle = lamp;
+  ctx.fillRect(0, 0, 512, 176);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#fff1cf";
+  ctx.font = `900 124px ${HK_FONT}`;
+  ctx.fillText(zh, 184, 92, 330);
+  ctx.fillStyle = "#1f6b46";
+  rounded(ctx, 372, 38, 122, 100, 12);
+  ctx.fill();
+  ctx.fillStyle = "#f4efdc";
+  ctx.font = `900 60px ${HK_FONT}`;
+  ctx.fillText(sub, 433, 91, 108);
+});
 
-/** A single picture with writing on it, for landmarks and road markings. */
-export function panelSign(width: number, height: number, text: string, sub: string, color: string, back: string) {
-  return canvasTexture(width, height, (ctx) => {
-    ctx.fillStyle = back;
-    ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = color;
-    ctx.shadowColor = color;
-    ctx.shadowBlur = 18;
-    ctx.lineWidth = height * 0.035;
-    rounded(ctx, height * 0.07, height * 0.07, width - height * 0.14, height * 0.86, height * 0.1);
-    ctx.stroke();
-    neonText(ctx, text, width / 2, height * (sub ? 0.43 : 0.52), Math.min(height * 0.52, (width * 0.8) / text.length), color);
-    if (sub) neonText(ctx, sub, width / 2, height * 0.79, height * 0.13, "#fff4dc");
-  });
-}
-
+/** The same on a card in the back window, brushed on by hand. */
+export const minibusCard = (zh: string, sub: string) => canvasTexture(384, 192, (ctx) => {
+  ctx.fillStyle = "#c4e2cf";
+  ctx.fillRect(0, 0, 384, 192);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#b3161a";
+  ctx.font = `900 122px ${HK_FONT}`;
+  ctx.fillText(zh, 192, 78, 350);
+  ctx.fillStyle = "#17305e";
+  ctx.font = `bold 40px ${HK_FONT}`;
+  ctx.fillText(sub, 192, 166);
+});
 export const roadText = (zh: string, en: string) => canvasTexture(256, 512, (ctx) => {
   ctx.fillStyle = "#e9e7df";
   ctx.textAlign = "center";
@@ -397,37 +283,46 @@ export const yellowBox = () => canvasTexture(512, 512, (ctx) => {
 export const skyline = () => canvasTexture(2048, 512, (ctx) => {
   const random = seeded(12);
   const hill = ctx.createLinearGradient(0, 180, 0, 512);
-  hill.addColorStop(0, "#141430");
-  hill.addColorStop(1, "#1d1a38");
+  hill.addColorStop(0, "#0a0b18");
+  hill.addColorStop(1, "#15162c");
   ctx.fillStyle = hill;
   ctx.beginPath();
   ctx.moveTo(0, 512);
-  for (let x = 0; x <= 2048; x += 32) ctx.lineTo(x, 300 - Math.sin(x / 330) * 60 - Math.sin(x / 130 + 1) * 22);
+  for (let x = 0; x <= 2048; x += 32) ctx.lineTo(x, 350 - Math.sin(x / 330) * 44 - Math.sin(x / 130 + 1) * 24 - Math.sin(x / 47) * 7);
   ctx.lineTo(2048, 512);
   ctx.fill();
-  for (let layer = 0; layer < 2; layer++) {
-    for (let x = -10; x < 2048; x += 18 + random() * 34) {
-      const w = 20 + random() * 38, h = 80 + random() ** 1.6 * 280 + layer * -30;
-      const y = 505 - h;
-      ctx.fillStyle = layer ? "#10122a" : "#1a1c3c";
-      ctx.fillRect(x, y, w, h);
-      const hue = ["#ffd9a0", "#cfe2ff", "#fff1d0", "#ffc27a"][Math.floor(random() * 4)];
-      for (let wy = y + 5; wy < 500; wy += 6) for (let wx = x + 3; wx < x + w - 4; wx += 5) {
-        if (random() > 0.42) continue;
-        ctx.globalAlpha = 0.35 + random() * 0.65;
+  // Towers bunch together in places, with older and lower blocks between them
+  const rise = (x: number) => 0.45 + 0.35 * Math.sin(x / 210 + 0.6) + 0.2 * Math.sin(x / 67 + 2);
+  for (let layer = 0; layer < 3; layer++) {
+    for (let x = -10; x < 2048; x += 9 + random() * 26) {
+      const w = 11 + random() * 27, h = (66 + random() ** 1.5 * 330 * Math.max(0.12, rise(x))) * [1.12, 0.9, 0.5][layer], y = 502 - h + Math.sin(x / 90) * 5;
+      ctx.fillStyle = ["#1d2040", "#171a36", "#11132a"][layer];
+      ctx.fillRect(x, y, w, 512 - y);
+      // A narrower top, and a mast
+      const crown = random();
+      if (crown < 0.45) ctx.fillRect(x + w * 0.2, y - 9, w * 0.6, 10);
+      if (crown < 0.12) ctx.fillRect(x + w / 2 - 0.7, y - 30, 1.4, 24);
+      const hue = ["#ffd9a0", "#cfe2ff", "#fff1d0", "#ffc27a"][Math.floor(random() * 4)], busy = 0.16 + random() * 0.3;
+      for (let wy = y + 5; wy < 498; wy += 5) for (let wx = x + 2; wx < x + w - 3; wx += 4) {
+        if (random() > busy) continue;
+        ctx.globalAlpha = 0.18 + random() * 0.6;
         ctx.fillStyle = hue;
-        ctx.fillRect(wx, wy, 3, 3);
+        ctx.fillRect(wx, wy, 2, 2);
       }
-      ctx.globalAlpha = 1;
-      if (random() < 0.4) {
-        const color = ["#ff4a7a", "#4affd8", "#5a8aff", "#ffcf3a", "#c05aff"][Math.floor(random() * 5)];
-        ctx.strokeStyle = color;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 14;
-        ctx.lineWidth = 3;
-        ctx.strokeRect(x + 1, y + 1, w - 2, h);
+      // A few have a lit sign on the roof, or a strip of light down one corner
+      if (random() < 0.13) {
+        const color = ["#ff5a5a", "#6affd8", "#7aa8ff", "#ffcf6a", "#f4f4ff"][Math.floor(random() * 5)];
+        ctx.globalAlpha = 0.8;
+        ctx.fillStyle = ctx.shadowColor = color;
+        ctx.shadowBlur = 7;
+        if (random() < 0.6) ctx.fillRect(x + w * 0.2, y + 2, w * 0.6, 3.5);
+        else ctx.fillRect(x + w - 1.5, y + 3, 1.2, h * 0.7);
         ctx.shadowBlur = 0;
       }
+      ctx.globalAlpha = 1;
     }
   }
+  // Lamps along the far shore
+  for (let x = 0; x < 2048; x += 5 + random() * 12) { ctx.globalAlpha = 0.4 + random() * 0.6; ctx.fillStyle = random() < 0.7 ? "#ffcf90" : "#e8f0ff"; ctx.fillRect(x, 500 + random() * 4, 2, 2); }
+  ctx.globalAlpha = 1;
 });

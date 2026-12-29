@@ -6,7 +6,8 @@ import { DIRS, HALF, PAVEMENT, headingOf, leftOf, seeded, type Block, type Place
 import { greenAt } from "./traffic.ts";
 import reliefs from "./relief.json";
 import { bumps, scan } from "./scans.ts";
-import { TALL_SIGNS, WIDE_SIGNS, fittings, lookText, roadText, shopNames, signAtlas, skyline, yellowBox } from "./textures.ts";
+import { SIGNS, faceOf, hang, signMaterial, type Sign } from "./signs.ts";
+import { fittings, lookText, roadText, shopNames, skyline, yellowBox } from "./textures.ts";
 
 const FLOOR = 3.1;
 const BAY = 3.1;
@@ -152,41 +153,20 @@ export function buildCity(scene: THREE.Scene, place: Place) {
       for (const lean of [-1, 1]) for (let i = 0; i < 7; i++) add(props, new THREE.ConeGeometry(0.05, between(0.5, 0.8), 4).rotateZ(Math.sin(i * 2.4) * 0.5).rotateX(Math.cos(i * 2.4) * 0.5).translate(lean * (wide / 2 - 0.1) + Math.sin(i * 2.4) * -0.12, 0.72, 0.42 + Math.cos(i * 2.4) * 0.12), [0x33502a, 0x415f33][i % 2]);
     }
   }
-  const hung: { x: number; z: number; i: number }[] = [];
-  /** Picks a design that no other sign nearby is using. */
-  function design(count: number, lot: Lot, along: number, from = 0) {
-    const x = lot.x + lot.nz * along, z = lot.z - lot.nx * along, first = Math.floor(random() * count);
-    const near = (i: number) => Math.min(1000, ...hung.filter((s) => s.i === i + from).map((s) => Math.hypot(s.x - x, s.z - z)));
-    const order = Array.from({ length: count }, (_, n) => (first + n) % count);
-    const i = order.find((n) => near(n) > 60) ?? order.reduce((a, b) => (near(b) > near(a) ? b : a));
-    hung.push({ x, z, i: i + from });
-    return i;
+  const hung: { x: number; z: number; sign: Sign }[] = [];
+  /** Hangs a sign over the road, picking a design that no other sign nearby is using. */
+  function addSign(kind: "wide" | "tall" | "shaped", lot: Lot, along: number, y: number, size: number) {
+    const x = lot.x + lot.nz * along, z = lot.z - lot.nx * along, designs = SIGNS.filter((s) => s.kind === kind), first = Math.floor(random() * designs.length);
+    const near = (sign: Sign) => Math.min(1000, ...hung.filter((s) => s.sign === sign).map((s) => Math.hypot(s.x - x, s.z - z)));
+    const order = designs.map((_, n) => designs[(first + n) % designs.length]);
+    const sign = order.find((s) => near(s) > 60) ?? order.reduce((a, b) => (near(b) > near(a) ? b : a));
+    hung.push({ x, z, sign });
+    const w = kind === "tall" ? size * sign.ratio : size, h = kind === "tall" ? size : size / sign.ratio;
+    const out = -JUT + 0.35 + w / 2;
+    for (const side of [1, -1]) signs.push(face(faceOf(sign, w, h, side).translate(side * 0.151, y, 0), lot, along, out));
+    for (const part of hang(sign, w, h, random)) props.push(face(part.translate(0, y, 0), lot, along, out));
+    lights.add(x + lot.nx * (out + 0.5), z + lot.nz * (out + 0.5), kind === "wide" ? 13 : 9, sign.color, sign.power);
   }
-  function wideSign(lot: Lot, along: number, y: number, w: number) {
-    const i = design(WIDE_SIGNS.length, lot, along);
-    const h = w / 2;
-    const middle = -JUT + 0.3 + w / 2;
-    for (const turn of [1, -1]) {
-      const g = crop(new THREE.PlaneGeometry(w, h), (i % 4) / 4, i < 4 ? 0.75 : 0.5, 0.25, 0.25);
-      signs.push(paint(face(g.rotateY((turn * Math.PI) / 2).translate(turn * 0.16, y, 0), lot, along, middle), 0xffffff, true));
-    }
-    props.push(paint(face(new THREE.BoxGeometry(0.28, h + 0.1, w + 0.1).translate(0, y, 0), lot, along, middle), 0x24201f));
-    for (const bar of [h / 2 + 0.35, -h / 2 - 0.2]) props.push(paint(face(new THREE.BoxGeometry(0.1, 0.1, w + 0.6).translate(0, y + bar, 0), lot, along, middle - 0.3), 0x4a4a4a));
-    lights.add(lot.x + lot.nz * along + lot.nx * 2.5, lot.z - lot.nx * along + lot.nz * 2.5, 17, WIDE_SIGNS[i].color, 0.38);
-  }
-
-  function tallSign(lot: Lot, along: number, y: number, h: number) {
-    const i = design(TALL_SIGNS.length, lot, along, WIDE_SIGNS.length);
-    const w = h / 4;
-    const middle = -JUT + 0.3 + w / 2;
-    for (const turn of [1, -1]) {
-      const g = crop(new THREE.PlaneGeometry(w, h), i / 16, 0, 1 / 16, 0.5);
-      signs.push(paint(face(g.rotateY((turn * Math.PI) / 2).translate(turn * 0.14, y, 0), lot, along, middle), 0xffffff, true));
-    }
-    props.push(paint(face(new THREE.BoxGeometry(0.24, h + 0.1, w + 0.08).translate(0, y, 0), lot, along, middle), 0x24201f));
-    lights.add(lot.x + lot.nz * along + lot.nx, lot.z - lot.nx * along + lot.nz, 11, TALL_SIGNS[i].color, 0.36);
-  }
-
   /** One building. The lot is where the middle of its front meets the kerb. */
   function building(lot: Lot, w: number, depth: number, { plain = false, corner = 0, village = false } = {}) {
     const style = village ? "tile" : pick(STYLES);
@@ -237,9 +217,13 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     if (!village) for (const k of [-0.3, 0.3]) lit.push(paint(face(new THREE.BoxGeometry(1.2, 0.05, 0.1).translate(0, SHOP - 0.09, 0), lot, k * w, -JUT - 1), new THREE.Color(0.8, 0.86, 0.8)));
     if (plain || village) return;
     const edge = w / 2 - 0.8;
-    if (random() < 0.75) wideSign(lot, between(-edge * 0.5, edge * 0.5), between(7.6, 11), between(5, 8));
-    if (h > 20 && random() < 0.55) wideSign(lot, between(-edge, edge) * 0.8, between(15, 19), between(6, 9.5));
-    for (const side of [-1, 1]) if (random() < 0.62) tallSign(lot, side * edge, between(8.5, 13), between(5, 8.5));
+    if (random() < 0.75) addSign("wide", lot, between(-edge * 0.5, edge * 0.5), between(7.4, 10.5), between(5.2, 8.2));
+    if (h > 20 && random() < 0.55) addSign("wide", lot, between(-edge, edge) * 0.8, between(14.5, 18.5), between(6, 9.5));
+    for (const side of [-1, 1]) {
+      const roll = random();
+      if (roll < 0.53) addSign("tall", lot, side * edge, between(8.5, 13), between(5, 8.5));
+      else if (roll < 0.67) addSign("shaped", lot, side * edge, between(8, 11.5), between(2.8, 3.8));
+    }
   }
 
   /** Fills one side of a block with buildings, leaving gaps for landmarks that need the room. */
@@ -453,11 +437,10 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     root.add(...spread(walls[style], material));
   }
   const inside = scan("shops", "#8a7c66"), { map, glow } = shopNames();
-  const neon = new THREE.MeshBasicMaterial({ map: signAtlas(), vertexColors: true });
   root.add(
     ...spread(rooms, new THREE.MeshBasicMaterial({ map: inside, vertexColors: true })),
     new THREE.Mesh(merge(names), city({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.62, vertexColors: true, roughness: 0.45 })),
-    new THREE.Mesh(merge(signs), neon), ...spread(props, mats.fixed), ...spread(concrete, mats.concrete), new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(shadows), mats.shadow),
+    ...spread(signs, signMaterial), ...spread(props, mats.fixed), ...spread(concrete, mats.concrete), new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(shadows), mats.shadow),
   );
   if (shutters.length) root.add(new THREE.Mesh(merge(shutters), city({ map: inside, emissiveMap: inside, emissive: 0xffffff, emissiveIntensity: 0.05, vertexColors: true, roughness: 0.6 }, { aged: 0.3 })));
   lights.texture.needsUpdate = true;

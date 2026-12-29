@@ -2,13 +2,13 @@
 
 ### [▶ Play in your browser](https://kim-fung.github.io/yaulok/)
 
-![A red minibus on a wet Kowloon street at night, passing a brightly lit pharmacy under neon signs](public/street.jpg)
+![A red minibus on a wet Kowloon street at night, passing a roast meat shop under neon signs](public/street.jpg)
 
 A browser game about driving a red minibus through neon-lit Kowloon and out to the New Territories. There is no timetable and there are few fixed stops. Pick people up, weave through traffic, and pull over when someone shouts.
 
 *Yau lok!* (有落, "someone's getting off") is what passengers call out on a Hong Kong minibus. The streets, shops, people and landmarks are made up.
 
-![The minibus on a country road at first light, with trees and hills around it](public/highway.jpg)
+![The minibus on a country road at dusk, with trees and hills around it](public/highway.jpg)
 
 - **Two routes.** Kowloon is a three-minute shift. The New Territories run takes five, through a tunnel and along a fast road to a village terminus. It opens once you have earned $400.
 - **A garage.** Takings are saved. Spend them on the engine, brakes, paint, horns and destination boards.
@@ -48,7 +48,7 @@ Hold the brake to stop, then press it again to reverse.
 
 ## Code
 
-Vehicles, people, signs and landmarks are built in code. Shops, building fronts and trees are detailed 3D scenes, photographed ahead of time into the pictures in `public/scans`, along with scanned surfaces and skies. There are no sound files: the music is made up as it plays, and shouts use the device's Cantonese voice if it has one.
+Vehicles, people and landmarks are built in code. Shops, building fronts and trees are detailed 3D scenes, photographed ahead of time into the pictures in `public/scans`, along with scanned surfaces and skies. The neon signs are drawn ahead of time too, as one picture of their paint and one of their light. The minibus follows the 16-seaters that Hong Kong used for decades. There are no sound files: the music is made up as it plays, and shouts use the device's Cantonese voice if it has one.
 
 - `src/plan.ts`: the maps, with streets, landmarks, stops and each route's settings
 - `src/shift.ts`: times of day, weather and today's shift
@@ -64,7 +64,7 @@ Vehicles, people, signs and landmarks are built in code. Shops, building fronts 
 
 To remake the pictures, run `node tools/bake.mjs --fetch` and `npm run dev`, open `/tools/bake.html` and call `bake(name)` in the console for each job in `tools/bake.ts`.
 
-The scanned surfaces, skies, trees and air conditioners are from [Poly Haven](https://polyhaven.com), which gives them away under CC0.
+The scanned surfaces, skies, trees and air conditioners are from [Poly Haven](https://polyhaven.com), which gives them away under CC0. The lettering on the signs uses open fonts from [Google Fonts](https://fonts.google.com), under the SIL Open Font License: Yuji Boku, Potta One, Reggae One, Dela Gothic One, M PLUS Rounded 1c, Zen Antique, LXGW WenKai TC, Lobster and Bebas Neue.
 
 `src/shading.ts` and part of `src/textures.ts` come from [kakueki](https://github.com/kim-fung/kakueki).
 

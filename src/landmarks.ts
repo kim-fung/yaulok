@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { DRESSED, decalMaterial, minibus, van } from "./bodies.ts";
 import { ball, box, crop, lights, mats, merge, paint, shadow, shine, tube } from "./materials.ts";
 import type { Place } from "./plan.ts";
-import { HK_FONT, canvasTexture, panelSign } from "./textures.ts";
+import { SIGNS, faceOf, hang, signMaterial } from "./signs.ts";
+import { HK_FONT, canvasTexture } from "./textures.ts";
 
 type Parts = THREE.BufferGeometry[];
 interface Lists { solid: Parts; lit: Parts; /** Crops of the photographed shops. */ rooms: Parts; shade: Parts }
@@ -326,17 +327,14 @@ export function buildLandmarks(root: THREE.Group, place: Place, { props, lit, ro
     group.rotation.y = turn;
 
     // A large sign over the road, readable from both ends of the street
-    const sign = new THREE.MeshBasicMaterial({ map: panelSign(1024, 384, landmark.zh, landmark.name.toUpperCase(), landmark.color, "#0d0a14") });
-    sign.color.setScalar(1.05);
-    const plate = new THREE.PlaneGeometry(8, 3);
+    const sign = SIGNS.find(({ kind, name }) => kind === "landmark" && name === landmark.zh)!, W = 8, H = W / sign.ratio;
     for (const side of [1, -1]) {
-      const mesh = new THREE.Mesh(plate, sign);
-      mesh.rotation.y = (side * Math.PI) / 2;
-      mesh.position.set(side * 0.2, 8.4, 2.2);
+      const mesh = new THREE.Mesh(faceOf(sign, W, H, side), signMaterial);
+      mesh.position.set(side * 0.151, 8.4, 2.2);
       group.add(mesh);
     }
-    const frame = new THREE.Mesh(merge([box(0.34, 3.2, 8.2, 0, 8.4, 2.2, 0x1c191c), box(0.16, 0.16, 9.4, 0, 10.3, 1.6, 0x55504c), tube(0.12, 10.3, 0, 5.15, -0.6, 0x55504c)]), mats.fixed);
-
+    const steel = hang(sign, W, H, () => 0.5).map((part) => part.translate(0, 8.4, 2.2));
+    const frame = new THREE.Mesh(merge([...steel, tube(0.13, 12.4, 0, 6.2, -2.3, 0x4a4743, 10, 0.1)]), mats.fixed);
     // A painted bay marks where to stop
     const bay = shine(new THREE.MeshBasicMaterial({
       color: landmark.color,

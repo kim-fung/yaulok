@@ -5,6 +5,7 @@ import { daylight, mats, soaking } from "./materials.ts";
 import type { Time, Weather } from "./shift.ts";
 import { scan } from "./scans.ts";
 import { FinishPass, Glow, Reflections, SoftShading } from "./shading.ts";
+import { setSigns } from "./signs.ts";
 
 interface Light {
   /** The photographed sky, where the sun is across it, and how bright it looks. */
@@ -147,7 +148,7 @@ export class Stage {
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
     this.composer = new EffectComposer(renderer, target);
-    const shading = new SoftShading(camera), reflections = new Reflections(camera, shading), glow = new Glow(0.15, 0.5, 1.3);
+    const shading = new SoftShading(camera), reflections = new Reflections(camera, shading), glow = new Glow(0.18, 0.38, 1.25);
     for (const pass of [new RenderPass(scene, camera), shading, reflections, glow, new FinishPass(camera, shading, reflections, glow, fog)]) this.composer.addPass(pass);
     this.resize();
   }
@@ -178,8 +179,10 @@ export class Stage {
     this.rain.geometry.setDrawRange(0, Math.floor(3000 * rain) * 2);
     soaking.value = wet;
     daylight.value = { night: 0, dusk: 0.35, dawn: 1 }[time];
+    setSigns(daylight.value);
     // Headlights hardly show by day
     mats.beam.color.setScalar(1 - daylight.value * 0.8);
+    mats.lamps.color.setScalar(1.45 * (1 - daylight.value * 0.8));
   }
 
   private surround(name: string) {

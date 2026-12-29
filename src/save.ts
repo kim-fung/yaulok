@@ -23,7 +23,7 @@ export interface Trim {
 }
 
 export const TRIMS: Trim[] = [
-  { id: "red", kind: "paint", name: "Classic red", price: 0, colors: ["#c4161c", "#efe6cc"] },
+  { id: "red", kind: "paint", name: "Classic red", price: 0, colors: ["#b01420", "#e6cf8c"] },
   { id: "jade", kind: "paint", name: "Jade", price: 350, colors: ["#0f7a55", "#eef0dc"] },
   { id: "midnight", kind: "paint", name: "Midnight", price: 450, colors: ["#1c2f7a", "#c9d3ea"] },
   { id: "gold", kind: "paint", name: "Gold shop", price: 900, colors: ["#d19a1e", "#7a0f16"] },

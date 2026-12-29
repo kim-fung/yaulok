@@ -73,6 +73,10 @@ interface Finish {
   packed?: "scan" | "front";
   /** Whether it is a cut-out picture, such as a tree. */
   card?: boolean;
+  /** Whether the road has thrown dirt up its sides. */
+  driven?: boolean;
+  /** Whether its glow is lamplight falling on it, and so takes on its own colour. */
+  lamplit?: boolean;
 }
 
 const { normal_fragment_maps, roughnessmap_fragment, color_fragment } = THREE.ShaderChunk;
@@ -88,7 +92,7 @@ const PAINTED = color_fragment.replace("diffuseColor *= vColor;", "diffuseColor.
  * Standard material that also picks up light from nearby signs. Its transparency
  * channel goes above 1 where the surface is wet enough to mirror the street.
  */
-export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet = 0, glow = 1, aged = 0, worn = 0, packed, card }: Finish = {}) {
+export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet = 0, glow = 1, aged = 0, worn = 0, packed, card, driven, lamplit }: Finish = {}) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85, ...options });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, { wetness: { value: wet }, glowAmount: { value: glow }, aged: { value: aged }, worn: { value: worn } });
@@ -137,10 +141,23 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
       .replace("#include <roughnessmap_fragment>", `${packed ? PACKED_ROUGHNESS[packed] : roughnessmap_fragment}
         roughnessFactor = mix(mix(roughnessFactor, roughnessFactor * 0.55, min(soaked, 1.0)), 0.1, puddle * min(soaked, 1.0));`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        ${lamplit ? "totalEmissiveRadiance *= diffuseColor.rgb;" : ""}
         vec3 spill = texture2D(lightMapTop, (vPlace.xz - lightArea.xy) / lightArea.zw).rgb;
         totalEmissiveRadiance += diffuseColor.rgb * spill * glowAmount * 1.9 * exp(-max(vPlace.y - 1.0, 0.0) / 9.0);`)
       .replace("#include <fog_fragment>", `#include <fog_fragment>
         gl_FragColor.a += soaked * mix(0.4, 1.0, puddle);`);
+    if (driven) {
+      shader.vertexShader = shader.vertexShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;").replace("vec4 placed =", "vBody = transformed;\nvec4 placed =");
+      shader.fragmentShader = shader.fragmentShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;").replace("float soaked =", `
+        vec2 panel = vec2(vBody.x + vBody.z, vBody.y);
+        float dirt = 1.0 - smoothstep(0.25, 1.15, vBody.y + (patches(panel * 2.3) - 0.5) * 0.5);
+        float streaks = patches(vec2(panel.x * 17.0, panel.y * 0.8)) * patches(panel * 1.3 + 4.0);
+        dirt = clamp(dirt * 0.42 + streaks * 0.16 * (1.0 - smoothstep(0.4, 0.8, abs(vUp))), 0.0, 0.6);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.072, 0.056), dirt);
+        float soaked =`).replace("#include <metalnessmap_fragment>", "roughnessFactor = mix(roughnessFactor, 0.8, dirt);\n#include <metalnessmap_fragment>")
+        // Seen from behind, a flat roof would mirror the bright horizon and lose its colour
+        .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= 1.0 - 0.7 * smoothstep(0.7, 1.0, vUp);");
+    }
     // The street hides most of the sky from windows
     if (packed === "front") shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= 0.22;");
     // Leaves and dry ground scatter a low sun instead of shining
@@ -159,7 +176,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
     // Still water has no bumps
     if (packed === "scan") shader.fragmentShader = shader.fragmentShader.replace("mapN.xy *= normalScale;", "mapN.xy *= normalScale * (wetness > 8.0 ? 1.0 : 1.0 - puddle * min(soaked, 1.0));");
   };
-  material.customProgramCacheKey = () => `city-${packed}-${card}-${wet === WATER}`;
+  material.customProgramCacheKey = () => `city-${packed}-${card}-${wet === WATER}-${driven}-${lamplit}`;
   return material;
 }
 /** The sea and lakes, with ripples that break up what they reflect. */
@@ -256,11 +273,13 @@ export const mats = {
   fixed: city({ vertexColors: true, roughness: 0.75 }, { aged: 0.35 }),
   concrete: city({ vertexColors: true, map: scan("concrete", "#a5a39c"), normalMap: bumps("concrete"), roughnessMap: bumps("concrete"), roughness: 1 }, { aged: 0.4, packed: "scan" }),
   /** Car paint, seen from both sides since it is so thin. */
-  shiny: city({ vertexColors: true, roughness: 0.26, side: THREE.DoubleSide }, { glow: 0.8 }),
+  shiny: city({ vertexColors: true, roughness: 0.28, side: THREE.DoubleSide }, { glow: 0.8, driven: true }),
   tinted: city({ vertexColors: true, roughness: 0.05, metalness: 0.35 }, { glow: 0.15 }),
   chrome: city({ vertexColors: true, roughness: 0.3, metalness: 0.8 }, { glow: 0.5 }),
   /** Things that give off their own light. Colours above 1 bloom. */
   lit: new THREE.MeshBasicMaterial({ vertexColors: true }),
+  /** The same for vehicles, whose lamps are dim or off by day. */
+  lamps: new THREE.MeshBasicMaterial({ vertexColors: true }),
   pool: shine(new THREE.MeshBasicMaterial({ map: glow, vertexColors: true })),
   beam: shine(new THREE.MeshBasicMaterial({ map: beamTexture(), vertexColors: true })),
   shadow: laid(new THREE.MeshBasicMaterial({ map: shadowTexture(), color: 0, opacity: 0.62 })),

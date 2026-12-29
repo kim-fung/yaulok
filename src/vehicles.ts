@@ -1,9 +1,9 @@
 import * as THREE from "three";
-import { CREAM, DRESSED, RED, decalMaterial, decker, minibus, sedan, soft, van, type Look, type Parts } from "./bodies.ts";
-import { ball, box, city, inView, mats, merge, paint, shadow, tube } from "./materials.ts";
+import { CREAM, DOOR, DRESSED, RED, decalMaterial, decker, doorLeaf, minibus, sedan, soft, van, type Look, type Parts } from "./bodies.ts";
+import { ball, box, city, daylight, inView, mats, merge, paint, shadow, tube } from "./materials.ts";
 import type { PlaceId } from "./plan.ts";
 import { SEATS, type Sim } from "./sim.ts";
-import { minibusBoard } from "./textures.ts";
+import { minibusBoard, minibusCard } from "./textures.ts";
 import { CARS, type Car, type CarKind } from "./traffic.ts";
 
 const LOOKS: Record<CarKind, (place: PlaceId) => Look> = {
@@ -11,7 +11,7 @@ const LOOKS: Record<CarKind, (place: PlaceId) => Look> = {
   taxi: (place) => sedan(place === "kowloon" ? "red" : "green"), car: () => sedan("car"), van, decker, rival: () => minibus(false),
 };
 const PAINTS = [0xb9bcc0, 0x15171a, 0x23344f, 0x6b7075, 0x541419, 0xd8d6ce, 0x1d3529].map((color) => new THREE.Color(color));
-const BRAKES = [new THREE.Color(0.55, 0.02, 0.015), new THREE.Color(2.6, 0.05, 0.03)];
+const BRAKES = [new THREE.Color(0.3, 0.006, 0.008), new THREE.Color(1.9, 0.02, 0.05)];
 
 /** Light on the road ahead of a vehicle whose front is this far from its middle. */
 const beam = (front: number, wide = 5.4, long = 13, bright = 1) => paint(new THREE.PlaneGeometry(wide, long).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.045, front + long / 2 - 0.3), new THREE.Color(0.3, 0.27, 0.21).multiplyScalar(bright), true);
@@ -89,13 +89,15 @@ const SHIRTS = [0xa8483a, 0x35557f, 0xc9c2b2, 0x44694e, 0x9a7e3c, 0x5f4470, 0x2c
 const SKIN = [0xc99878, 0xb58566, 0xd6aa8a];
 
 /** Someone sitting down, seen from the chest up. */
-function sitter(x: number, z: number, shirt: number, skin: number, hair: number): Parts {
+function sitter(x: number, z: number, shirt: number, skin: number, hair: number, long = false): Parts {
   const at = (g: THREE.BufferGeometry, color: number) => paint(g.translate(x, 0, z), color);
   return [
     at(new THREE.LatheGeometry([[0.15, 0], [0.17, 0.2], [0.195, 0.36], [0.17, 0.45], [0.075, 0.5], [0.055, 0.6]].map(([r, y]) => new THREE.Vector2(r, y)), 16).scale(1.12, 1, 0.7).translate(0, 1.18, 0), shirt),
     ...[-1, 1].map((side) => at(new THREE.CapsuleGeometry(0.05, 0.26, 3, 8).rotateX(0.25).translate(side * 0.225, 1.42, 0.03), shirt)),
     at(new THREE.SphereGeometry(0.1, 14, 12).scale(0.88, 1.18, 1).translate(0, 1.82, 0.01), skin),
     at(new THREE.SphereGeometry(0.111, 14, 9, 0, 7, 0, 1.8).scale(0.92, 1.12, 1.03).translate(0, 1.845, -0.014), hair),
+    at(new THREE.SphereGeometry(0.1, 12, 9).scale(0.96, 1.12, 0.8).translate(0, 1.825, -0.038), hair),
+    ...(long ? [at(new THREE.CapsuleGeometry(0.085, 0.14, 4, 12).scale(1.12, 1, 0.62).translate(0, 1.72, -0.055), hair)] : []),
     ...[-1, 1].map((side) => at(new THREE.SphereGeometry(0.022, 6, 5).translate(side * 0.09, 1.81, 0), skin)),
   ];
 }
@@ -108,8 +110,10 @@ export class Minibus {
   private brake = new THREE.MeshBasicMaterial();
   /** The painted parts, with which take the roof colour (1) and the body colour (2). */
   private shells: { colors: THREE.BufferAttribute; parts: Uint8Array }[] = [];
-  private boards: THREE.MeshBasicMaterial[] = [];
-  private door = new THREE.Group();
+  private cabin = city({ vertexColors: true, emissive: 0xe8f2e0 }, { lamplit: true });
+  private boards: { material: THREE.MeshBasicMaterial; draw: typeof minibusBoard }[] = [];
+  /** Two leaves, the second hung from the first. */
+  private door = [new THREE.Group(), new THREE.Group()];
   private open = 0;
   private lean = 0;
   private pitch = 0;
@@ -118,8 +122,8 @@ export class Minibus {
 
   constructor(scene: THREE.Scene) {
     const look = minibus(true);
-    const cabin = city({ vertexColors: true, emissive: 0xc4d2c0, emissiveIntensity: 0.1 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x2c3a3c, roughness: 0.04, metalness: 0.3, transparent: true, opacity: 0.3, depthWrite: false });
+    const cabin = this.cabin;
+    const glass = new THREE.MeshStandardMaterial({ color: 0x142023, roughness: 0.055, metalness: 0.1, envMapIntensity: 3.5, transparent: true, opacity: 0.6, depthWrite: false });
     const body = merge(look.paint);
     for (const [part, material] of DRESSED) this.body.add(new THREE.Mesh(part === "paint" ? body : merge(look[part]), part === "glass" ? glass : material));
     this.body.add(new THREE.Mesh(merge(look.decal), decalMaterial()), new THREE.Mesh(merge(look.tail), this.brake));
@@ -136,26 +140,25 @@ export class Minibus {
     this.body.add(new THREE.Mesh(merge(inside), cabin));
     this.body.add(new THREE.Mesh(merge([-0.45, 0.45].map((x) => box(0.09, 0.03, 4.6, x, 2.3, -0.4, new THREE.Color(0.95, 1.05, 0.95)))), mats.lit));
 
-    const board = (zh: string, sub: string, w: number, h: number, x: number, y: number, z: number, turn: number) => {
-      const material = new THREE.MeshBasicMaterial({ map: minibusBoard(zh, sub) });
-      material.color.setScalar(0.62);
+    const board = (draw: typeof minibusBoard, bright: number, w: number, h: number, x: number, y: number, z: number, turn: number) => {
+      const material = new THREE.MeshBasicMaterial({ map: draw("有落", "16座") });
+      material.color.setScalar(bright);
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
       mesh.position.set(x, y, z);
       mesh.rotation.y = turn;
-      this.boards.push(material);
+      this.boards.push({ material, draw });
       this.body.add(mesh);
     };
-    board("通宵", "$落", 1.4, 0.32, 0, 2.52, 3.096, 0);
-    board("有落", "16座", 1.4, 0.32, 0, 2.5, -3.306, Math.PI);
+    board(minibusBoard, 0.95, 0.97, 0.333, 0, 2.7, 2.974, 0);
+    board(minibusCard, 0.78, 0.7, 0.35, 0.015, 1.655, -3.262, Math.PI);
 
-    // The door is on the left, beside the kerb, and slides back
-    const panel = merge([
-      soft(0.035, 0.98, 0.95, 0, 0.93, 0, CREAM, 0.015, 1), box(0.037, 0.14, 0.95, 0, 1.13, 0, RED), ...[-0.445, 0.445].map((z) => soft(0.035, 0.86, 0.06, -0.012, 1.84, z, CREAM, 0.015, 1)), soft(0.035, 0.07, 0.95, -0.03, 2.25, 0, CREAM, 0.015, 1),
-    ]);
-    const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.82).rotateY(Math.PI / 2).translate(-0.015, 1.83, 0), glass);
-    this.door.add(new THREE.Mesh(panel, mats.shiny), pane, new THREE.Mesh(merge([box(0.05, 0.035, 0.17, 0.02, 1.0, 0.32, 0x222222), box(0.04, 0.8, 0.02, 0, 1.84, 0.41, 0x0b0b0c), box(0.04, 0.8, 0.02, 0, 1.84, -0.41, 0x0b0b0c), box(0.04, 0.02, 0.84, 0, 1.43, 0, 0x0b0b0c)]), mats.props));
-    this.body.add(this.door);
-
+    // The door is on the left, beside the kerb, and folds inwards
+    const { panel, trim, pane } = doorLeaf();
+    for (const leaf of this.door) leaf.add(new THREE.Mesh(panel, mats.shiny), new THREE.Mesh(trim, mats.props), new THREE.Mesh(pane, glass));
+    this.door[0].position.set(1.012, 0, DOOR.to);
+    this.door[1].position.z = -DOOR.leaf - 0.004;
+    this.door[0].add(this.door[1]);
+    this.body.add(this.door[0]);
     const [roof, cream] = [RED, CREAM].map((color) => new THREE.Color(color).toArray(new Float32Array(3)));
     for (const geometry of [body, panel]) {
       const colors = geometry.attributes.color as THREE.BufferAttribute;
@@ -165,8 +168,12 @@ export class Minibus {
 
     for (let i = 0; i < SEATS; i++) {
       const { x, z } = seatAt(i);
-      const person = new THREE.Mesh(merge(sitter(0, 0, SHIRTS[(i * 5) % SHIRTS.length], SKIN[i % 3], [0x120f0d, 0x1b1613, 0x5e5751][i % 5 === 4 ? 2 : i % 2])), cabin);
+      const person = new THREE.Mesh(merge(sitter(0, 0, SHIRTS[(i * 5) % SHIRTS.length], SKIN[i % 3], [0x120f0d, 0x1b1613, 0x5e5751][i % 5 === 4 ? 2 : i % 2], i % 3 === 1)), cabin);
+      // No two people sit quite the same
+      const [tall, wide, turn] = [1.7, 2.9, 4.3].map((k) => Math.sin((i + 1) * k));
       person.position.set(x, 0, z);
+      person.rotation.set(0, turn * 0.22, wide * 0.03);
+      person.scale.set(1 + wide * 0.08, 1 + tall * 0.024, 1);
       this.riders.push(person);
       this.body.add(person);
     }
@@ -186,9 +193,9 @@ export class Minibus {
       });
       colors.needsUpdate = true;
     }
-    for (const material of this.boards) {
+    for (const { material, draw } of this.boards) {
       material.map?.dispose();
-      material.map = minibusBoard(zh, sub);
+      material.map = draw(zh, sub);
     }
   }
 
@@ -209,7 +216,9 @@ export class Minibus {
     this.body.rotation.set(this.pitch, 0, this.lean);
     this.body.position.y = Math.sin(time * 23) * 0.006 + (isBeeping ? Math.sin(time * 61) * 0.008 : 0);
     this.open += (Number(doors) - this.open) * Math.min(1, dt * 12);
-    this.door.position.set(1.035 + Math.min(1, this.open * 4) * 0.05, 0, 1.2 - this.open * 0.98);
+    this.door[0].rotation.y = this.open * 1.45;
+    this.door[1].rotation.y = -this.open * 2.9;
+    this.cabin.emissiveIntensity = 0.75 - daylight.value * 0.55;
     this.brake.color.copy(BRAKES[Number(braking)]);
     this.riders.forEach((person, i) => {
       person.visible = i < riders.length;

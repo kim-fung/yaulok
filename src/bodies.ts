@@ -2,12 +2,12 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
-import { box, city, crop, laid, mats, paint, tube } from "./materials.ts";
+import { box, city, crop, laid, mats, merge, paint, tube } from "./materials.ts";
 import { HK_FONT, canvasTexture } from "./textures.ts";
 
 export type Parts = THREE.BufferGeometry[];
-export const CREAM = 0xe9dfc4;
-export const RED = 0xb3121a;
+export const CREAM = 0xe6cf8c;
+export const RED = 0xb01420;
 const RUBBER = 0x0e0e0f;
 const CHROME = 0xb9bcc0;
 const HEAD = new THREE.Color(3.2, 2.9, 2.3);
@@ -32,8 +32,8 @@ const blank = (): Look => ({ paint: [], glass: [], dull: [], chrome: [], lit: []
 // Lettering
 
 const DECALS = {
-  title: [0, 0, 1024, 100], seats: [0, 100, 256, 128], plate: [256, 100, 256, 64], rear: [256, 164, 256, 64], taxi: [512, 100, 256, 96], door: [768, 100, 128, 128], fare: [896, 100, 128, 128],
-  cabin: [0, 228, 1024, 136], upper: [0, 364, 1024, 136], advert: [0, 500, 1024, 120], route: [0, 620, 512, 90], grille: [512, 620, 256, 90], notice: [768, 620, 256, 90], advert2: [0, 710, 1024, 120], vents: [0, 830, 256, 128],
+  title: [0, 0, 1024, 100], square: [0, 100, 144, 112], eco: [144, 100, 112, 112], plate: [256, 100, 256, 64], rear: [256, 164, 256, 64], taxi: [512, 100, 256, 96], door: [768, 100, 128, 128], fare: [896, 100, 128, 128],
+  cabin: [0, 228, 1024, 136], upper: [0, 364, 1024, 136], advert: [0, 500, 1024, 120], route: [0, 620, 512, 90], grille: [512, 620, 256, 90], notice: [768, 620, 256, 90], advert2: [0, 710, 1024, 120], permit: [0, 830, 128, 128], card: [128, 830, 128, 128], oil: [256, 830, 512, 128], back: [768, 830, 256, 194], lens: [0, 960, 256, 64],
 } as const;
 type Decal = keyof typeof DECALS;
 
@@ -50,11 +50,61 @@ const decals = () => canvasTexture(1024, 1024, (ctx) => {
   };
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  write("公共小型巴士", 270, 54, `bold 78px ${HK_FONT}`, "#a81018");
-  write("PUBLIC LIGHT BUS", 760, 56, "bold 54px Arial, sans-serif", "#a81018");
-  write("16", 60, 166, "bold 84px Arial, sans-serif", "#a81018");
-  write("座位", 176, 142, `bold 50px ${HK_FONT}`, "#a81018");
-  write("SEATS", 176, 198, "bold 36px Arial, sans-serif", "#a81018");
+  write("PUBLIC LIGHT BUS 16 SEATS", 262, 54, "bold 74px \"Arial Narrow\", Arial, sans-serif", "#f2eee0", 510);
+  write("公共小型巴士十六座位", 776, 52, `bold 58px ${HK_FONT}`, "#f2eee0", 480);
+  fill("square", "#15130c");
+  ctx.fillStyle = "#dfa91c";
+  ctx.fillRect(3, 103, 138, 106);
+  for (const [text, y] of [["YL", 132], ["1688", 184]] as const) write(text, 72, y, "bold 54px Arial, sans-serif", "#15130c", 124);
+  fill("eco", "#e9efe2");
+  ctx.fillStyle = "#3b8a4e";
+  ctx.fillRect(149, 105, 102, 62);
+  write("潔淨燃氣", 200, 136, `bold 23px ${HK_FONT}`, "#f4f4e8");
+  write("CLEAN GAS", 200, 190, "bold 17px Arial, sans-serif", "#2f6b3e");
+  ctx.beginPath();
+  ctx.arc(64, 894, 60, 0, 7);
+  ctx.fillStyle = "#b8231f";
+  ctx.fill();
+  write("PSL", 64, 866, "bold 34px Arial, sans-serif", "#f4ead2");
+  write("客運營業證", 64, 922, `bold 20px ${HK_FONT}`, "#f4ead2");
+  // A fare card, as drivers prop against the windscreen
+  fill("card", "#eee9da");
+  write("全程", 192, 862, `bold 40px ${HK_FONT}`, "#a81018");
+  write("$18", 192, 920, "bold 58px Arial, sans-serif", "#1c2a6a");
+  ctx.fillStyle = "#e8efe6";
+  ctx.beginPath();
+  ctx.roundRect(258, 832, 508, 124, 46);
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = "#3f8c8a";
+  ctx.beginPath();
+  ctx.roundRect(264, 838, 496, 112, 40);
+  ctx.stroke();
+  write("平安藥油", 420, 884, `900 58px ${HK_FONT}`, "#1c6a66");
+  write("PEACE MEDICATED OIL", 420, 930, "bold 17px Arial, sans-serif", "#3f5a58");
+  ctx.fillStyle = "#c4502c";
+  ctx.beginPath();
+  ctx.roundRect(610, 852, 52, 86, 10);
+  ctx.fill();
+  ctx.fillStyle = "#e6b84a";
+  ctx.fillRect(622, 840, 28, 14);
+  write("安", 636, 898, `900 38px ${HK_FONT}`, "#fff3d0");
+  for (let leaf = 0; leaf < 5; leaf++) { ctx.fillStyle = leaf % 2 ? "#5aa06a" : "#7cb77a"; ctx.beginPath(); ctx.ellipse(700 + Math.sin(leaf * 1.3) * 20, 894 + Math.cos(leaf * 1.3) * 26, 9, 24, leaf * 1.3, 0, 7); ctx.fill(); }
+  // Ribbed glass, darker round its edge, to go over a lamp
+  for (let rib = 0; rib < 32; rib++) { ctx.fillStyle = `rgba(20,22,26,${rib % 2 ? 0.1 : 0.3})`; ctx.fillRect(rib * 8, 960, 8, 64); }
+  for (const [w, dark] of [[14, 0.25], [7, 0.4]]) { ctx.strokeStyle = `rgba(12,13,15,${dark})`; ctx.lineWidth = w; ctx.strokeRect(0, 960, 256, 64); }
+  fill("back", "#efe9d6");
+  ctx.fillStyle = "#9c1d1c";
+  ctx.fillRect(768, 830, 256, 62);
+  write("大發月餅", 896, 863, `900 48px ${HK_FONT}`, "#f6e3a6");
+  for (const [n, x] of [820, 896, 972].entries()) {
+    ctx.fillStyle = ["#a8682a", "#bd7c36", "#a8682a"][n];
+    ctx.beginPath(); ctx.arc(x, 936, 31, 0, 7); ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = "#7c4518";
+    ctx.beginPath(); ctx.arc(x, 936, 23, 0, 7); ctx.stroke();
+    write("福", x, 938, `bold 26px ${HK_FONT}`, "#7c4518");
+  }
+  write("TAI FAT MOONCAKES", 896, 992, "bold 21px Arial, sans-serif", "#6a2018");
   for (const [name, back, text] of [["plate", "#f1f1ec", "YL 1688"], ["rear", "#e6b422", "YL 1688"]] as const) {
     const [x, y, w, h] = DECALS[name];
     fill(name, "#111");
@@ -128,8 +178,6 @@ const decals = () => canvasTexture(1024, 1024, (ctx) => {
   fill("notice", "#e9dfc4");
   write("請勿吸煙", 896, 646, `bold 32px ${HK_FONT}`, "#a81018");
   write("NO SMOKING", 896, 686, "bold 28px Arial, sans-serif", "#a81018");
-  fill("vents", "#c4bfae");
-  for (let line = 0; line < 12; line++) { ctx.fillStyle = line % 2 ? "#2e2d29" : "#8a8678"; ctx.fillRect(10, 838 + line * 10, 236, 5); }
 });
 let picture: THREE.Texture | undefined;
 /** Number plates and signs catch the light, so they glow a little. */
@@ -152,14 +200,13 @@ interface Cell { face: "left" | "right" | "front" | "back" | "corner"; x: number
 type Surface = { color: THREE.ColorRepresentation; glass?: boolean } | null;
 
 const SEAL = 0x0b0b0c;
-/** Lines either side of each edge, where a rubber seal goes. */
-const edges = (list: number[], width = 0.032) => list.flatMap((at) => [at, at + (at >= 0 ? -width : width)]);
 
 /**
  * Wraps a skin around a stack of levels. The skin is made of cells, and each can
- * be painted, glazed or left open. Wheels are cut out along the bottom.
+ * be painted, glazed or left open. Wheels are cut out along the bottom. Behind
+ * the anchor, sides keep their place at every height, so only the nose leans.
  */
-function hull(levels: Level[], { sides, fronts, wheels, arch, open, sink = 0.022 }: { sides: number[]; fronts: number[]; wheels: number[]; arch: number; sink?: number; open: (cell: Cell) => Surface }) {
+function hull(levels: Level[], { sides, fronts, wheels, arch, open, sink = 0.022, anchor, bow = 0 }: { sides: number[]; fronts: number[]; wheels: number[]; arch: number; sink?: number; anchor?: number; /** How far the middle of the front bulges. */ bow?: number; open: (cell: Cell) => Surface }) {
   const [, , front0, back0, corner0] = levels[0];
   const low = back0 + corner0, high = front0 - corner0;
   const around = [1, 0.96, 0.85, 0.7, 0.5, 0.26, 0];
@@ -169,12 +216,17 @@ function hull(levels: Level[], { sides, fronts, wheels, arch, open, sink = 0.022
   const BENDS = 4;
   type Rim = { face: Cell["face"]; u: number; ahead: boolean; at: (level: Level) => [x: number, z: number, nx: number, nz: number] };
   const rim: Rim[] = [];
-  const side = (s: 1 | -1): Rim[] => along.map((u) => ({ face: s > 0 ? "left" : "right", u, ahead: u > 0.5, at: ([, w, f, b, c]) => [s * w, b + c + (f - b - 2 * c) * u, s, 0] }));
+  const side = (s: 1 | -1): Rim[] => along.map((u) => ({ face: s > 0 ? "left" : "right", u, ahead: u > 0.5, at: ([, w, f, b, c]) => {
+    const z = low + (high - low) * u;
+    // Roofs draw in from both ends, and take everything with them
+    if (anchor === undefined || b + c > low + 0.05) return [s * w, b + c + (f - b - 2 * c) * u, s, 0];
+    return [s * w, z > anchor ? anchor + ((z - anchor) * (f - c - anchor)) / (high - anchor) : u ? z : b + c, s, 0];
+  } }));
   const bend = (s: 1 | -1, e: 1 | -1): Rim[] => Array.from({ length: BENDS - 1 }, (_, i) => {
     const angle = ((i + 1) / BENDS) * (Math.PI / 2), out = Math.cos(angle), on = Math.sin(angle);
     return { face: "corner", u: e > 0 ? 1 + i : -1 - i, ahead: e > 0, at: ([, w, f, b, c]) => [s * (w - c + c * out), e > 0 ? f - c + c * on : b + c - c * on, s * out, e * on] };
   });
-  const end = (e: 1 | -1): Rim[] => wide.map((x) => ({ face: e > 0 ? "front" : "back", u: x, ahead: e > 0, at: ([, w, f, b, c]) => [x * (w - c), e > 0 ? f : b, 0, e] }));
+  const end = (e: 1 | -1): Rim[] => wide.map((x) => ({ face: e > 0 ? "front" : "back", u: x, ahead: e > 0, at: ([, w, f, b, c]) => [x * (w - c), e > 0 ? f + bow * (1 - x * x) : b, 0, e] }));
   rim.push(...side(1), ...bend(1, 1), ...end(1), ...bend(-1, 1).reverse(), ...side(-1).reverse(), ...bend(-1, -1), ...end(-1).reverse(), ...bend(1, -1).reverse());
 
   const n = rim.length;
@@ -232,13 +284,13 @@ function hull(levels: Level[], { sides, fronts, wheels, arch, open, sink = 0.022
   return { paint: build(made.paint, 0.62), glass: made.glass.at.length ? build(made.glass, 0.62) : null };
 }
 
-function addWheels(look: Look, places: number[], half: number, radius: number, arch: number, fine = false) {
+function addWheels(look: Look, places: number[], half: number, radius: number, arch: number, fine = false, steel = 0x9da0a3) {
   const round = fine ? 28 : 16;
   const turned = (points: [number, number][], side: number) => new THREE.LatheGeometry(points.reverse().map(([r, x]) => new THREE.Vector2(r * radius, x)), round).rotateZ(-side * (Math.PI / 2));
   for (const z of places) for (const side of [-1, 1]) {
     const x = side * (half - 0.13);
     look.dull.push(paint(turned([[0.6, 0.085], [0.72, 0.105], [0.9, 0.1], [0.98, 0.075], [1, 0.04], [1, -0.08], [0.9, -0.1]], side).translate(x, radius, z), RUBBER));
-    look.chrome.push(paint(turned([[0.001, 0.05], [0.16, 0.055], [0.2, 0.03], [0.5, 0.012], [0.57, 0.05], [0.62, 0.095], [0.66, 0.085]], side).translate(x, radius, z), 0x9da0a3));
+    look.chrome.push(paint(turned([[0.001, 0.05], [0.16, 0.055], [0.2, 0.03], [0.5, 0.012], [0.57, 0.05], [0.62, 0.095], [0.66, 0.085]], side).translate(x, radius, z), steel));
     // Holes around the rim
     for (let i = 0; i < (fine ? 8 : 5); i++) {
       const angle = (i / (fine ? 8 : 5)) * Math.PI * 2;
@@ -255,75 +307,187 @@ const headlamp = (look: Look, x: number, y: number, z: number, w: number, h: num
   look.lit.push(soft(w * 0.8, h * 0.7, 0.05, x, y, z + 0.006, HEAD, 0.02, 1));
 };
 
-/** A light bus, 6.7 m long. Ours is open inside, and the rest have dark windows. */
-export function minibus(ours: boolean): Look {
-  const look = blank();
-  const PILLARS = [[-2.98, -2.0], [-1.9, -0.92], [-0.82, 0.16], [0.26, 0.62], [0.72, 1.68], [1.78, 2.72]];
-  const isDoor = (z: number) => z > 0.72 && z < 1.68;
-  const levels: Level[] = [
-    [0.3, 0.97, 3.27, -3.27, 0.24], [0.4, 1.005, 3.34, -3.33, 0.28], [0.6, 1.03, 3.375, -3.355, 0.3], [0.64, 1.022, 3.36, -3.345, 0.3], [0.98, 1.036, 3.35, -3.34, 0.3],
-    [1.06, 1.037, 3.345, -3.34, 0.3], [1.2, 1.037, 3.335, -3.34, 0.3], [1.232, 1.036, 3.33, -3.34, 0.3], [1.38, 1.034, 3.3, -3.335, 0.3], [1.412, 1.033, 3.29, -3.333, 0.3],
-    [1.85, 1.012, 3.17, -3.31, 0.3], [2.23, 0.985, 3.04, -3.28, 0.3], [2.262, 0.98, 3.025, -3.275, 0.3], [2.34, 0.97, 2.99, -3.26, 0.3],
-    [2.47, 0.93, 2.92, -3.21, 0.32], [2.56, 0.86, 2.82, -3.13, 0.34], [2.62, 0.74, 2.66, -3.0, 0.34], [2.655, 0.5, 2.4, -2.75, 0.3], [2.665, 0.2, 2.1, -2.4, 0.15],
-  ];
-  const skin = hull(levels, {
-    sides: [...PILLARS.flatMap(([a, b]) => [a, a + 0.032, b - 0.032, b]), -1.5, 2.2], fronts: [0, ...edges([1.0]).slice(1), 0.93, 0.62], wheels: [2.12, -2.08], arch: 0.47,
-    open: ({ face, y, z, u, ahead }) => {
-      if (y > 2.34) return { color: RED };
-      if (face === "left" && isDoor(z)) return y < 2.262 && ours ? null : y > 1.412 && y < 2.23 ? { color: 0x20282c, glass: true } : { color: CREAM };
-      if (y < 0.62) return { color: 0x2a2b2d };
-      const span = PILLARS.find(([a, b]) => z > a && z < b);
-      if ((face === "left" || face === "right") && span && y > 1.38 && y < 2.262) {
-        const edge = z < span[0] + 0.032 || z > span[1] - 0.032 || y < 1.412 || y > 2.23;
-        return edge ? { color: SEAL } : { color: 0x20282c, glass: true };
-      }
-      // The windscreen reaches round the corners
-      if (ahead && (face === "front" || (face === "corner" && u > 1.5)) && y > 1.2 && y < 2.262) return y < 1.232 || y > 2.23 ? { color: SEAL } : { color: 0x20282c, glass: true };
-      if (face === "back" && y > 1.38 && y < 2.262) return Math.abs(u) > 0.968 || y < 1.412 || y > 2.23 ? { color: SEAL } : { color: 0x20282c, glass: true };
-      return { color: y > 1.06 && y < 1.2 ? RED : CREAM };
-    },
-  });
-  look.paint.push(skin.paint);
-  look.glass.push(skin.glass!);
-  addWheels(look, [2.12, -2.08], 1.03, 0.37, 0.47, ours);
-  look.dull.push(box(1.26, 0.16, 6.3, 0, 0.42, 0, 0x070707), box(1.3, 0.1, 0.5, 0, 0.3, -2.3, 0x0a0a0a));
+/** The outline of a light bus at lamp height, for things that wrap round its corners. */
+const RING = { half: 1.033, end: 3.3, corner: { front: 0.22, back: 0.16 }, bow: 0.055 };
+const noseAt = (x: number) => RING.end + RING.bow * (1 - (x / (RING.half - RING.corner.front)) ** 2);
 
-  // The front: grille, lamps, wipers and mirrors
-  look.decal.push(label("grille", 0.86, 0.2).rotateX(-0.03).translate(0, 0.86, 3.37), label("plate", 0.46, 0.115).translate(0, 0.5, 3.39));
-  look.chrome.push(box(0.92, 0.025, 0.03, 0, 0.98, 3.36, CHROME), box(0.92, 0.025, 0.03, 0, 0.74, 3.37, CHROME));
-  for (const side of [-1, 1]) {
-    headlamp(look, side * 0.64, 0.86, 3.35, 0.3, 0.19);
-    look.lit.push(soft(0.11, 0.17, 0.05, side * 0.87, 0.86, 3.3, new THREE.Color(0.75, 0.3, 0.04), 0.02, 1));
-    look.dull.push(paint(new THREE.BoxGeometry(0.62, 0.018, 0.02).rotateZ(side * 0.06 + 0.12).rotateX(-0.32).translate(side * 0.36, 1.32, 3.345), 0x080808));
-    look.dull.push(
-      paint(new THREE.CylinderGeometry(0.016, 0.016, 0.42, 6).rotateZ(side * 1.1).translate(side * 1.12, 2.02, 3.02), 0x111111), soft(0.075, 0.38, 0.2, side * 1.27, 1.8, 3.02, 0x151515, 0.035),
-      box(0.055, 0.02, 0.02, side * 1.05, 0.9, 0.2, 0x111111));
-    look.chrome.push(paint(new THREE.PlaneGeometry(0.15, 0.31).rotateY(Math.PI).translate(side * 1.27, 1.8, 2.917), 0xdfe6ea));
-    look.lit.push(box(0.035, 0.05, 0.09, side * 1.035, 1.13, 2.6, new THREE.Color(0.7, 0.26, 0.03)), box(0.03, 0.04, 0.1, side * 1.0, 2.41, -2.9, new THREE.Color(0.6, 0.03, 0.02)));
-    // Panel joins, a fuel flap and the runner for the door
-    look.dull.push(box(0.012, 0.66, 0.012, side * 1.032, 0.98, -0.88, 0x57523f), box(0.012, 0.66, 0.012, side * 1.032, 0.98, 1.73, 0x57523f), box(0.012, 0.012, 5.1, side * 1.032, 1.02, -0.4, 0x6a6450));
-    look.dull.push(box(0.03, 0.05, 0.62, side * 0.985, 0.33, 2.86, 0x0c0c0c), box(0.05, 0.3, 0.32, side * 0.86, 0.3, -2.62, 0x0a0a0a));
-    // Rear lamps in a cluster, above a black bumper
-    look.dull.push(soft(0.2, 0.52, 0.07, side * 0.85, 0.96, -3.325, 0x141414, 0.025, 1));
-    look.tail.push(soft(0.15, 0.2, 0.05, side * 0.85, 1.07, -3.355, 0xffffff, 0.02, 1));
-    look.lit.push(soft(0.15, 0.1, 0.05, side * 0.85, 0.9, -3.355, new THREE.Color(0.5, 0.2, 0.03), 0.02, 1));
-    look.chrome.push(soft(0.15, 0.08, 0.05, side * 0.85, 0.79, -3.355, 0xd8dcde, 0.02, 1));
-    look.dull.push(soft(0.24, 0.13, 0.08, side * 0.72, 0.46, -3.37, 0x0d0d0d, 0.03, 1));
-    if (!ours) look.decal.push(onSide(label("cabin", 5.5, 0.78, 0.5), side, 0.975, 1.83, -0.2));
-  }
-  look.decal.push(onSide(label("title", 2.2, 0.17), 1, 1.047, 0.84, -0.85), onSide(label("title", 2.6, 0.2), -1, 1.047, 0.84, -0.3), onSide(label("seats", 0.36, 0.18), 1, 1.047, 0.84, 0.47), onSide(label("seats", 0.36, 0.18), -1, 1.047, 0.84, 1.42));
-  look.decal.push(label("title", 1.3, 0.125).rotateY(Math.PI).translate(0, 1.29, -3.352), label("rear", 0.46, 0.115).rotateY(Math.PI).translate(0, 0.72, -3.375), label("seats", 0.26, 0.13).rotateY(Math.PI).translate(0.5, 0.93, -3.355), label("notice", 0.34, 0.12).rotateY(Math.PI).translate(-0.48, 0.93, -3.355));
-  look.dull.push(soft(1.98, 0.17, 0.12, 0, 0.45, -3.35, 0x1a1a1b, 0.05), soft(0.56, 0.17, 0.03, 0, 0.73, -3.35, 0x111111, 0.012, 1), soft(0.62, 0.035, 0.05, 0, 0.83, -3.37, 0x1c1c1c, 0.012, 1), tube(0.035, 0.16, -0.62, 0.3, -3.3, 0x333333));
-  look.dull.push(paint(new THREE.BoxGeometry(0.7, 0.016, 0.02).rotateZ(0.2).translate(0.2, 1.52, -3.35), 0x080808), soft(0.2, 0.05, 0.05, 0, 1.05, -3.36, 0x161616, 0.02, 1));
-
-  // On the roof: a cooler, a hatch, ribs and the box behind the front board
-  look.paint.push(soft(1.24, 0.17, 1.7, 0, 2.71, -1.35, 0xcfc8b2, 0.07), soft(0.72, 0.06, 0.6, 0, 2.68, 0.7, 0xcfc8b2, 0.03), soft(1.56, 0.42, 0.34, 0, 2.52, 2.92, RED, 0.06), soft(1.58, 0.4, 0.2, 0, 2.5, -3.2, RED, 0.06));
-  for (let i = 0; i < 9; i++) look.dull.push(box(1.0, 0.012, 0.035, 0, 2.8, -2.0 + i * 0.16, 0x4e4b42));
-  look.decal.push(label("vents", 1.1, 0.12).rotateY(Math.PI).translate(0, 2.71, -2.206));
-  for (const x of [-0.74, 0.74]) look.paint.push(soft(0.03, 0.03, 4.6, x, 2.625, -0.2, RED, 0.012, 1));
-  return look;
+/** A strip that follows the front or back of a light bus from x, round its corner by so much of a turn, and on along the side. */
+function strip(side: number, end: 1 | -1, x: number, stop: number, turn: number, along: number, low: number, high: number, out: number, color: THREE.ColorRepresentation) {
+  const { half } = RING, corner = RING.corner[end > 0 ? "front" : "back"], flat = half - corner;
+  const path: [x: number, z: number, nx: number, nz: number][] = [];
+  const last = Math.min(stop, flat);
+  for (let i = 0; i <= 4; i++) { const at = x + ((last - x) * i) / 4; path.push([at, end > 0 ? noseAt(at) : RING.end, 0, 1]); }
+  if (turn > 0) for (let i = 1; i <= 5; i++) { const a = (i / 5) * turn * (Math.PI / 2); path.push([flat + Math.sin(a) * corner, RING.end - corner + Math.cos(a) * corner, Math.sin(a), Math.cos(a)]); }
+  if (along) path.push([half, RING.end - corner - along, 1, 0]);
+  const g = new THREE.PlaneGeometry(1, 1, path.length - 1, 1), { position } = g.attributes;
+  path.forEach(([px, pz, nx, nz], i) => [high, low].forEach((y, row) => position.setXYZ(row * path.length + i, side * (px + nx * out), y, end * (pz + nz * out))));
+  if (side * end < 0) g.setIndex([...g.index!.array].reverse());
+  g.computeVertexNormals();
+  return paint(g, color, true);
 }
 
+const lens = (g: THREE.BufferGeometry) => crop(g, DECALS.lens[0] / 1024, 1 - (DECALS.lens[1] + 64) / 1024, 0.25, 64 / 1024);
+
+export const DOOR = { from: 0.72, to: 1.68, leaf: 0.475 };
+/** Half of the folding door: a panel with a tall rounded window, running back from its hinge. */
+export function doorLeaf() {
+  const { leaf } = DOOR;
+  const outline = (inset: number, low: number, high: number, r: number) => {
+    const s = new THREE.Shape(), [a, b] = [inset, leaf - inset];
+    s.moveTo(a + r, low).lineTo(b - r, low).quadraticCurveTo(b, low, b, low + r).lineTo(b, high - r).quadraticCurveTo(b, high, b - r, high).lineTo(a + r, high).quadraticCurveTo(a, high, a, high - r).lineTo(a, low + r).quadraticCurveTo(a, low, a + r, low);
+    return s;
+  };
+  const cut = (outer: THREE.Shape, inner: THREE.Shape, deep: number, color: number) => {
+    outer.holes.push(inner);
+    return paint(new THREE.ExtrudeGeometry(outer, { depth: deep, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -deep / 2).rotateY(Math.PI / 2), color);
+  };
+  return {
+    panel: cut(outline(0.006, 0.4, 2.29, 0.012), outline(0.085, 1.16, 2.2, 0.075), 0.03, CREAM),
+    trim: merge([cut(outline(0.07, 1.145, 2.215, 0.088), outline(0.094, 1.169, 2.191, 0.068), 0.044, SEAL), box(0.036, 1.88, 0.012, 0, 1.345, -0.003, SEAL), box(0.042, 0.03, leaf - 0.05, 0, 0.44, -leaf / 2, 0x4a4b4c), box(0.045, 0.3, 0.022, 0.012, 0.92, -leaf + 0.05, 0x8d9092)]),
+    pane: paint(new THREE.PlaneGeometry(leaf - 0.17, 1.04).rotateY(Math.PI / 2).translate(0, 1.68, -leaf / 2), 0x18282b),
+  };
+}
+
+/** The housing for the front board, which swells out of the roof. */
+function pod(): THREE.BufferGeometry {
+  const stations = [[2.965, 0.5, 2.88], [2.955, 0.565, 2.915], [2.92, 0.6, 2.94], [2.72, 0.615, 2.945], [2.52, 0.635, 2.915], [2.32, 0.67, 2.83], [2.12, 0.715, 2.725], [1.92, 0.76, 2.645]];
+  const profile = [[-1, 0], [-1, 0.45], [-0.985, 0.72], [-0.93, 0.9], [-0.82, 0.985], [-0.5, 1], [0, 1.005], [0.5, 1], [0.82, 0.985], [0.93, 0.9], [0.985, 0.72], [1, 0.45], [1, 0]];
+  const base = 2.4, points = stations.map(([z, half, top]) => profile.map(([x, y]) => new THREE.Vector3(x * half, base + y * (top - base), z - (y > 0 ? y * 0.05 * Math.max(0, (z - 2.6) / 0.35) : 0))));
+  const at: number[] = [];
+  const tri = (...v: THREE.Vector3[]) => { for (const p of v) at.push(p.x, p.y, p.z); };
+  for (let i = 0; i < points.length - 1; i++) for (let j = 0; j < profile.length - 1; j++) {
+    const [a, b, c, d] = [points[i][j], points[i][j + 1], points[i + 1][j + 1], points[i + 1][j]];
+    tri(a, b, c);
+    tri(a, c, d);
+  }
+  const middle = new THREE.Vector3(0, 2.63, 2.95);
+  for (let j = 0; j < profile.length; j++) tri(middle, points[0][(j + 1) % profile.length], points[0][j]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array((at.length / 3) * 2), 2));
+  return paint(toCreasedNormals(g, 0.7), RED);
+}
+
+/** A light bus, 6.7 m long, after the ones that ran until the 2020s. Ours is open inside, and the rest have dark windows. */
+export function minibus(ours: boolean): Look {
+  const look = blank();
+  const FRAME = 0x55585a, GLASS = 0x18282b, BLACK = 0x111213;
+  const BAYS = { left: [[-3.02, -1.84], [-1.78, -0.6], [-0.54, 0.58], [1.8, 2.99]], right: [[-3.02, -1.84], [-1.78, -0.6], [-0.54, 0.58], [0.64, 1.74], [1.8, 2.99]] };
+  const levels: Level[] = [
+    [0.3, 1.0, 3.22, -3.24, 0.2], [0.36, 1.024, 3.27, -3.28, 0.21], [0.6, 1.031, 3.3, -3.3, 0.22], [0.62, 1.031, 3.3, -3.3, 0.22], [0.86, 1.034, 3.3, -3.3, 0.22], [0.93, 1.036, 3.3, -3.3, 0.22], [0.955, 1.037, 3.298, -3.3, 0.22], [0.985, 1.03, 3.295, -3.298, 0.22],
+    [1.34, 1.033, 3.27, -3.295, 0.22], [1.37, 1.033, 3.26, -3.295, 0.22], [1.42, 1.032, 3.243, -3.294, 0.22], [1.45, 1.031, 3.232, -3.294, 0.22], [1.88, 1.013, 3.085, -3.285, 0.22], [2.285, 0.993, 2.935, -3.272, 0.22], [2.315, 0.99, 2.924, -3.27, 0.22],
+    [2.34, 0.992, 2.92, -3.275, 0.22], [2.36, 1.0, 2.925, -3.28, 0.22], [2.46, 0.976, 2.87, -3.265, 0.24], [2.54, 0.93, 2.79, -3.215, 0.27], [2.595, 0.85, 2.68, -3.13, 0.3], [2.63, 0.72, 2.52, -2.96, 0.32], [2.655, 0.52, 2.25, -2.66, 0.3], [2.669, 0.3, 1.8, -2.15, 0.2], [2.676, 0.1, 1.1, -1.35, 0.08],
+  ];
+  const skin = hull(levels, {
+    sides: [...BAYS.right.flatMap(([a, b]) => [a, a + 0.028, b - 0.028, b]), DOOR.from, DOOR.to, 2.44], fronts: [0, 0.5, 0.85], wheels: [2.12, -2.08], arch: 0.47, anchor: 2.4, bow: RING.bow,
+    open: ({ face, y, z, u, ahead }) => {
+      if (y > 2.34) return { color: RED };
+      if (face === "left" && z > DOOR.from && z < DOOR.to) return y < 2.315 ? null : { color: CREAM };
+      if (ahead && (face === "front" || face === "corner")) {
+        if (y > 0.62 && y < 0.86) return { color: 0x25272a };
+        if (y > 1.34 && y < 2.315 && (face === "front" || u > 2.2)) return y < 1.37 || y > 2.285 ? { color: SEAL } : { color: GLASS, glass: true };
+      }
+      if ((face === "back" || (face === "corner" && !ahead && u < -2.2)) && y > 1.42 && y < 2.315) return y < 1.45 || y > 2.285 ? { color: SEAL } : { color: GLASS, glass: true };
+      if (face !== "left" && face !== "right") return { color: CREAM };
+      // The first window drops down beside the driver
+      if (z > 2.44 && y > 0.93 && y < 1.42) return y < 0.955 || y > 1.37 ? { color: SEAL } : { color: GLASS, glass: true };
+      const bay = BAYS[face].find(([a, b]) => z > a && z < b);
+      if (!bay || y < 1.42 || y > 2.315) return { color: CREAM };
+      return z < bay[0] + 0.028 || z > bay[1] - 0.028 || y < 1.45 || y > 2.285 ? { color: FRAME } : { color: GLASS, glass: true };
+    },
+  });
+  look.paint.push(skin.paint, pod());
+  look.glass.push(skin.glass!);
+  addWheels(look, [2.12], 1.03, 0.375, 0.47, ours, 0x64676a);
+  addWheels(look, [-2.08], 1.0, 0.375, 0.47, ours, 0x4c4e51);
+  look.dull.push(box(1.26, 0.16, 6.2, 0, 0.42, 0, 0x070707), box(1.3, 0.1, 0.5, 0, 0.3, -2.3, 0x0a0a0a), tube(0.035, 0.16, -0.62, 0.27, -3.2, 0x2c2c2c));
+  const bar = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, thick: number, color: number) => {
+    const from = new THREE.Vector3(x0, y0, z0), way = new THREE.Vector3(x1, y1, z1).sub(from), long = way.length();
+    return paint(new THREE.CylinderGeometry(thick, thick, long, 7).translate(0, long / 2, 0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.normalize())).translate(x0, y0, z0), color);
+  };
+
+  // Bumpers in the body colour, deep and nearly square
+  look.paint.push(soft(2.1, 0.27, 0.36, 0, 0.45, 3.25, CREAM, 0.055, ours ? 3 : 1), soft(2.08, 0.25, 0.3, 0, 0.45, -3.24, CREAM, 0.05, ours ? 3 : 1));
+  look.dull.push(soft(1.7, 0.09, 0.3, 0, 0.3, 3.2, 0x17181a, 0.03, 1), box(0.05, 0.022, 0.012, -0.12, 0.47, -3.392, 0x18181a));
+
+  // The front: lamps joined by a slatted grille, wipers, a badge and stickers
+  look.dull.push(strip(1, 1, 0, 0.42, 0, 0, 0.655, 0.83, 0.006, 0x08090a), strip(-1, 1, 0, 0.42, 0, 0, 0.655, 0.83, 0.006, 0x08090a));
+  // The smallest parts would never be seen on a bus passing by
+  if (ours) for (let slat = 0; slat < 6; slat++) for (const side of [-1, 1]) look.dull.push(strip(side, 1, 0, 0.405, 0, 0, 0.664 + slat * 0.028, 0.678 + slat * 0.028, 0.018, 0x3a3d41));
+  look.chrome.push(paint(new THREE.TorusGeometry(0.062, 0.008, 6, 26).scale(1.25, 1, 1).translate(0, 1.06, noseAt(0) + 0.004), CHROME), paint(new THREE.TorusGeometry(0.036, 0.007, 6, 20).translate(0, 1.06, noseAt(0) + 0.004), CHROME));
+  look.decal.push(label("plate", 0.46, 0.115).translate(0, 0.46, 3.442), label("eco", 0.24, 0.24).translate(0.56, 1.08, noseAt(0.56) + 0.022), label("card", 0.15, 0.15).rotateX(-0.36).translate(0.62, 1.5, 3.19), label("card", 0.15, 0.15).rotateX(-0.36).translate(0.12, 1.47, 3.26));
+  for (const side of [-1, 1]) {
+    look.chrome.push(strip(side, 1, 0.45, 0.8, 0, 0, 0.638, 0.845, 0.006, 0xaeb2b5));
+    look.lit.push(strip(side, 1, 0.465, 0.62, 0, 0, 0.655, 0.828, 0.012, new THREE.Color(1.5, 1.38, 1.12)), strip(side, 1, 0.632, 0.79, 0, 0, 0.655, 0.828, 0.012, HEAD));
+    look.chrome.push(strip(side, 1, 0.806, 0.813, 0.92, 0, 0.645, 0.838, 0.008, 0xc7a27a));
+    look.lit.push(strip(side, 1, 0.812, 0.813, 0.5, 0, 0.665, 0.818, 0.012, new THREE.Color(0.95, 0.4, 0.07)));
+    look.decal.push(lens(strip(side, 1, 0.462, 0.79, 0, 0, 0.652, 0.831, 0.016, 0xffffff)), lens(strip(side, 1, 0.806, 0.813, 0.92, 0, 0.645, 0.838, 0.016, 0xffffff)), lens(strip(side, -1, 0.61, 0.873, 1, 0.09, 0.606, 0.858, 0.017, 0x888888)));
+    look.lit.push(paint(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 14).rotateX(Math.PI / 2).translate(side * 0.72, 0.43, 3.428), new THREE.Color(0.55, 0.52, 0.44)));
+    look.dull.push(paint(new THREE.TorusGeometry(0.056, 0.009, 5, 14).translate(side * 0.72, 0.43, 3.43), BLACK));
+    // The mirrors hang from the front pillars
+    look.paint.push(soft(0.19, 0.34, 0.085, side * 1.24, 1.98, 3.1, CREAM, 0.04, ours ? 2 : 1), bar(side * 0.92, 2.1, 2.92, side * 1.2, 2.06, 3.08, 0.014, CREAM), bar(side * 0.93, 1.9, 2.99, side * 1.2, 1.94, 3.08, 0.011, CREAM));
+    look.chrome.push(paint(new THREE.PlaneGeometry(0.155, 0.3).rotateY(Math.PI).translate(side * 1.24, 1.98, 3.054), 0xdfe6ea));
+    look.dull.push(soft(0.17, 0.315, 0.02, side * 1.24, 1.98, 3.06, 0x101112, 0.01, 1));
+    look.lit.push(box(0.018, 0.05, 0.1, side * 1.04, 1.1, 2.2, new THREE.Color(0.62, 0.23, 0.035)));
+
+    // Down the sides: panel joins, bars across the windows, a skirt line and guards behind the wheels
+    const wall = side * 1.034, join = 0x8d7b4a;
+    for (const z of side > 0 ? [-1.81, -0.55] : [-1.81, -0.55, 0.62, 1.77]) look.dull.push(box(0.009, 0.42, 0.01, side * 1.032, 1.2, z, join));
+    for (const [a, b] of side > 0 ? [[-3.05, -2.5], [-1.66, 0.7]] : [[-3.05, -2.5], [-1.66, 1.7], [2.54, 3]]) look.dull.push(box(0.008, 0.01, b - a, wall, 0.71, (a + b) / 2, join));
+    look.dull.push(box(0.05, 0.28, 0.3, side * 0.86, 0.29, -2.62, 0x0a0a0a), box(0.05, 0.24, 0.3, side * 0.86, 0.3, 1.58, 0x0a0a0a));
+    for (const [a, b] of BAYS[side > 0 ? "left" : "right"]) {
+      const middle = (a + b) / 2 - (b > 2.9 ? 0.18 : 0);
+      look.dull.push(paint(new THREE.BoxGeometry(0.02, 0.85, 0.028).rotateZ(side * 0.046).translate(side * 1.003, 1.868, middle), 0x2a2c2e));
+    }
+    // Covers the lower back corner of the dropped window, which slopes
+    const slope = new THREE.BufferGeometry();
+    slope.setAttribute("position", new THREE.Float32BufferAttribute([1.036, 0.93, 2.43, 1.0335, 1.36, 2.43, 1.036, 0.93, 2.72].map((v, i) => (i % 3 ? v : v * side)), 3));
+    slope.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(6), 2));
+    slope.computeVertexNormals();
+    look.paint.push(paint(slope, CREAM));
+    look.dull.push(bar(side * 1.034, 0.945, 2.72, side * 1.032, 1.36, 2.435, 0.013, SEAL));
+
+    // Lamps low on the back corners, and the lettering along the roof
+    look.dull.push(strip(side, -1, 0.6, 0.873, 1, 0.1, 0.6, 0.865, 0.004, 0x1a0506));
+    look.tail.push(strip(side, -1, 0.615, 0.873, 1, 0.085, 0.728, 0.852, 0.012, 0xffffff), strip(side, -1, 0.86, 0.873, 1, 0.085, 0.612, 0.722, 0.012, 0xffffff));
+    look.lit.push(strip(side, -1, 0.74, 0.852, 0, 0, 0.612, 0.722, 0.012, new THREE.Color(0.42, 0.15, 0.025)));
+    look.chrome.push(strip(side, -1, 0.615, 0.732, 0, 0, 0.612, 0.722, 0.012, 0xd8dcde));
+    look.decal.push(onSide(label("title", 2.95, 0.15).rotateX(-0.236), side, 0.997, 2.415, -0.75));
+    if (!ours) look.decal.push(onSide(label("cabin", 3.5, 0.8, 0.34).rotateX(-0.046), side, 0.9945, 1.868, -1.22));
+  }
+  look.dull.push(paint(new THREE.BoxGeometry(0.72, 0.016, 0.02).rotateZ(0.1).rotateX(-0.36).translate(0.42, 1.42, 3.27), 0x0a0a0a), paint(new THREE.BoxGeometry(0.72, 0.016, 0.02).rotateZ(0.1).rotateX(-0.36).translate(-0.38, 1.42, 3.27), 0x0a0a0a));
+  look.dull.push(bar(0.1, 1.31, 3.325, 0.44, 1.42, 3.285, 0.011, 0x0a0a0a), bar(-0.7, 1.31, 3.285, -0.36, 1.42, 3.285, 0.011, 0x0a0a0a));
+
+  // Louvres for the engine, and a painted advertisement behind the door
+  look.dull.push(box(0.012, 0.2, 0.52, 1.03, 0.62, -1.24, 0x15130f));
+  if (ours) for (let slat = 0; slat < 7; slat++) look.paint.push(paint(new THREE.BoxGeometry(0.02, 0.012, 0.5).rotateZ(-0.5).translate(1.04, 0.54 + slat * 0.027, -1.24), CREAM));
+  look.decal.push(onSide(label("oil", 1.28, 0.32), 1, 1.04, 1.19, -1.15), onSide(label("oil", 1.28, 0.32), -1, 1.04, 1.19, -1.15));
+
+  // The back: glass in three parts, with an emergency door set to one side
+  const HIND = 3.3;
+  for (const x of [0.43, -0.4]) look.dull.push(box(0.05, 0.86, 0.03, x, 1.868, -HIND + 0.022, BLACK), box(0.012, 0.8, 0.008, x, 1.01, -HIND - 0.001, 0x6f6138));
+  look.dull.push(box(0.83, 0.012, 0.008, 0.015, 0.625, -HIND - 0.001, 0x6f6138));
+  for (const y of [1.24, 0.75]) look.dull.push(soft(0.05, 0.11, 0.03, 0.47, y, -HIND - 0.012, BLACK, 0.012, 1), soft(0.05, 0.11, 0.03, -0.44, y, -HIND - 0.012, BLACK, 0.012, 1));
+  look.dull.push(soft(0.13, 0.2, 0.012, -0.29, 1.21, -HIND - 0.004, BLACK, 0.006, 1), box(0.03, 0.12, 0.02, -0.29, 1.21, -HIND - 0.014, 0x8f2a22), soft(0.7, 0.07, 0.07, 0.02, 0.965, -HIND - 0.03, 0x141516, 0.025));
+  look.lit.push(box(0.1, 0.02, 0.01, 0.02, 0.928, -HIND - 0.045, new THREE.Color(0.9, 0.85, 0.7)));
+  look.decal.push(label("square", 0.27, 0.2).rotateY(Math.PI).translate(0.02, 0.81, -HIND - 0.014), label("permit", 0.21, 0.21).rotateY(Math.PI).translate(0.68, 1.24, -HIND - 0.008), label("back", 0.46, 0.33).rotateY(Math.PI).translate(0.08, 1.19, -HIND - 0.008), label("notice", 0.3, 0.105).rotateY(Math.PI).translate(-0.64, 1.28, -HIND - 0.008));
+  // A round mirror hangs over the back, for reversing
+  look.dull.push(bar(0.3, 2.34, -3.27, 0.3, 2.3, -3.46, 0.012, BLACK), bar(0.3, 2.3, -3.46, 0.16, 2.2, -3.5, 0.012, BLACK), paint(new THREE.SphereGeometry(0.12, 18, 8, 0, 7, 0, 1.25).scale(1, 0.55, 1).rotateX(-0.5).translate(0.13, 2.13, -3.5), BLACK));
+  look.dull.push(soft(0.12, 0.07, 0.09, -0.05, 2.48, -3.25, BLACK, 0.02, 1));
+
+  // The roof is bare but for a hatch and the joins between its panels
+  look.paint.push(soft(0.7, 0.04, 0.62, 0, 2.668, 0.5, RED, 0.018, 1));
+  if (ours) for (const z of [-1.9, -0.6, 1.3]) for (const side of [-1, 1]) look.dull.push(bar(0, 2.668, z, side * 0.5, 2.66, z, 0.005, 0x5c0b11), bar(side * 0.5, 2.66, z, side * 0.85, 2.598, z, 0.005, 0x5c0b11), bar(side * 0.85, 2.598, z, side * 0.976, 2.46, z, 0.005, 0x5c0b11));
+  look.dull.push(soft(1.04, 0.39, 0.03, 0, 2.7, 2.956, 0x0c0c0d, 0.012, 1));
+
+  if (!ours) for (const [n, z] of [DOOR.to, DOOR.to - DOOR.leaf].entries()) {
+    const { panel, trim, pane } = doorLeaf();
+    look.paint.push(panel.translate(1.012, 0, z - n * 0.004));
+    look.dull.push(trim.translate(1.012, 0, z - n * 0.004));
+    look.glass.push(pane.translate(1.012, 0, z - n * 0.004));
+  }
+  return look;
+}
 export function sedan(kind: "red" | "green" | "car"): Look {
   const look = blank();
   const body = kind === "red" ? 0xa81218 : kind === "green" ? 0x1f6a3c : 0xffffff, roof = kind === "red" ? 0xb9bdc0 : kind === "green" ? 0xdcdcd6 : body;
@@ -441,4 +605,4 @@ export function decker(): Look {
 }
 
 /** The materials that go with each part of a vehicle, in drawing order. */
-export const DRESSED = [["paint", mats.shiny], ["glass", mats.tinted], ["dull", mats.props], ["chrome", mats.chrome], ["lit", mats.lit]] as const;
+export const DRESSED = [["paint", mats.shiny], ["glass", mats.tinted], ["dull", mats.props], ["chrome", mats.chrome], ["lit", mats.lamps]] as const;

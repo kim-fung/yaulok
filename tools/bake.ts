@@ -5,6 +5,7 @@ import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { SHOPS, buildShop } from "./shops.ts";
+import { signs } from "./signs.ts";
 import { SPAN, WALLS, buildWall } from "./walls.ts";
 
 const SOURCE = "/tools/source/";
@@ -338,5 +339,12 @@ const jobs = {  scans: async () => [
     await surroundings("cobblestone_street_night", "around-night"), await surroundings("festival_island_dusk", "around-dusk"), await surroundings("venice_dawn_1", "around-dawn"),
   ],
   trees, cooler, shops, walls,
+  signs: async () => {
+    const { paint, light, list } = await signs();
+    const notes = [await send("signs", paint, 0.86), await send("signs-light", light, 0.9)];
+    // Last, as the page reloads when the game's own files change
+    await fetch("http://127.0.0.1:5899/signs.json", { method: "POST", body: JSON.stringify(list) });
+    return notes;
+  },
 };
 Object.assign(window, { bake: async (name: keyof typeof jobs) => jobs[name]() });
