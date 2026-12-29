@@ -56,189 +56,6 @@ export function grainTexture(base: string, specks: string[], count: number, size
   });
 }
 
-export type FacadeStyle = "apartment" | "office" | "glass" | "tile" | "old";
-const CELL = 128;
-
-/**
- * Eight bays by eight floors of building front. The bottom-left corner stays
- * plain so solid parts such as balconies can share the material.
- */
-export function facadeTextures(style: FacadeStyle, seed: number) {
-  const random = seeded(seed);
-  const wall = createCanvas(1024, 1024);
-  const glow = createCanvas(1024, 1024);
-  const rough = createCanvas(1024, 1024);
-  const map = wall.ctx;
-  map.fillStyle = "#ececec";
-  map.fillRect(0, 0, 1024, 1024);
-  glow.ctx.fillStyle = "#000";
-  glow.ctx.fillRect(0, 0, 1024, 1024);
-  rough.ctx.fillStyle = "rgb(0,215,0)";
-  rough.ctx.fillRect(0, 0, 1024, 1024);
-
-  for (let i = 0; i < 5000; i++) {
-    map.fillStyle = random() < 0.5 ? "rgba(0,0,0,0.035)" : "rgba(255,255,255,0.05)";
-    map.fillRect(random() * 1024, random() * 1024, 2 + random() * 5, 2 + random() * 3);
-  }
-  if (style === "tile" || style === "apartment") {
-    map.fillStyle = "rgba(60,50,45,0.1)";
-    for (let y = 0; y < 1024; y += 4) map.fillRect(0, y, 1024, 1);
-    for (let x = 0; x < 1024; x += 10) map.fillRect(x, 0, 1, 1024);
-  }
-
-  const home = ["#ffcf8a", "#ffdca8", "#fff0d4", "#f9c27a", "#dbe6ff"];
-  const work = ["#eaf1ff", "#fff7e4", "#f4f6ff"];
-
-  const pane = (x: number, y: number, w: number, h: number, lit: boolean, colors: string[]) => {
-    const g = map.createLinearGradient(x, y, x + w * 0.4, y + h);
-    g.addColorStop(0, "#66788a");
-    g.addColorStop(0.45, "#33404d");
-    g.addColorStop(1, "#1d262f");
-    map.fillStyle = g;
-    map.fillRect(x, y, w, h);
-    rough.ctx.fillStyle = "rgb(0,22,60)";
-    rough.ctx.fillRect(x, y, w, h);
-    const curtain = colors === home ? random() : 1;
-    if (curtain < 0.45) {
-      const cw = w * (0.18 + random() * 0.25);
-      map.fillStyle = "rgba(226,218,202,0.5)";
-      map.fillRect(x, y, cw, h);
-      map.fillRect(x + w - cw * 0.8, y, cw * 0.8, h);
-    }
-    if (!lit) return;
-    const color = colors[Math.floor(random() * colors.length)];
-    const light = glow.ctx.createLinearGradient(0, y, 0, y + h);
-    light.addColorStop(0, color);
-    light.addColorStop(1, "#6b4a2c");
-    glow.ctx.globalAlpha = 0.55 + random() * 0.45;
-    glow.ctx.fillStyle = light;
-    glow.ctx.fillRect(x, y, w, h);
-    glow.ctx.globalAlpha = 1;
-    // Furniture and curtains give lit rooms some depth
-    glow.ctx.fillStyle = "rgba(40,24,12,0.55)";
-    glow.ctx.fillRect(x + random() * w * 0.6, y + h * (0.55 + random() * 0.2), w * 0.3, h * 0.45);
-    if (curtain < 0.45) {
-      glow.ctx.fillStyle = "rgba(150,90,45,0.45)";
-      glow.ctx.fillRect(x, y, w * 0.26, h);
-      glow.ctx.fillRect(x + w * 0.78, y, w * 0.22, h);
-    }
-  };
-  const frame = (x: number, y: number, w: number, h: number, color = "#8b9096", width = 3) => {
-    map.strokeStyle = color;
-    map.lineWidth = width;
-    map.strokeRect(x, y, w, h);
-    // Shade under the lintel makes the window look recessed
-    map.fillStyle = "rgba(0,0,0,0.38)";
-    map.fillRect(x, y, w, 7);
-    map.fillRect(x, y, 4, h);
-  };
-  const airCon = (x: number, y: number) => {
-    map.fillStyle = "#d8d8d2";
-    map.fillRect(x, y, 30, 22);
-    map.strokeStyle = "#8d8f8e";
-    map.lineWidth = 2;
-    map.beginPath();
-    map.arc(x + 12, y + 11, 8, 0, 7);
-    map.stroke();
-    map.fillStyle = "rgba(0,0,0,0.25)";
-    map.fillRect(x, y + 22, 30, 4);
-  };
-
-  for (let row = 0; row < 8; row++) {
-    const y = row * CELL;
-    const floorLit = random() < 0.55;
-    for (let col = 0; col < 8; col++) {
-      const x = col * CELL;
-      if (style === "apartment") {
-        map.fillStyle = "rgba(0,0,0,0.2)";
-        map.fillRect(x, y, CELL, 20);
-        const lit = random() < 0.42;
-        pane(x + 18, y + 24, 44, 88, lit, home);
-        pane(x + 62, y + 24, 44, 88, lit, home);
-        frame(x + 18, y + 24, 88, 88);
-        map.fillRect(x + 60, y + 24, 3, 88);
-        map.fillStyle = "#b9b6b0";
-        map.fillRect(x, y + 12, 5, 116);
-        if (random() < 0.7) airCon(x + 90, y + 98);
-      } else if (style === "office") {
-        map.fillStyle = "rgba(0,0,0,0.16)";
-        map.fillRect(x, y + 98, CELL, 3);
-        for (let i = 0; i < 2; i++) {
-          const lit = floorLit ? random() < 0.85 : random() < 0.1;
-          pane(x + i * 64 + 2, y + 32, 60, 62, lit, work);
-          if (random() < 0.5) {
-            map.fillStyle = "rgba(215,218,216,0.55)";
-            map.fillRect(x + i * 64 + 2, y + 32, 60, 12 + random() * 30);
-          }
-          frame(x + i * 64 + 2, y + 32, 60, 62, "#6f757b");
-        }
-      } else if (style === "glass") {
-        for (let i = 0; i < 2; i++) {
-          pane(x + i * 64 + 1, y + 1, 62, 98, floorLit ? random() < 0.8 : random() < 0.08, work);
-          const spandrel = map.createLinearGradient(0, y + 99, 0, y + 128);
-          spandrel.addColorStop(0, "#3d4b58");
-          spandrel.addColorStop(1, "#53636f");
-          map.fillStyle = spandrel;
-          map.fillRect(x + i * 64 + 1, y + 99, 62, 28);
-          rough.ctx.fillStyle = "rgb(0,45,60)";
-          rough.ctx.fillRect(x + i * 64 + 1, y + 99, 62, 28);
-        }
-        map.fillStyle = "#a9b0b5";
-        map.fillRect(x, y, 3, CELL);
-        map.fillRect(x, y + 98, CELL, 2);
-      } else if (style === "tile") {
-        pane(x + 32, y + 32, 64, 62, random() < 0.4, home);
-        frame(x + 32, y + 32, 64, 62, "#d5d2cb", 4);
-        map.fillStyle = "#7c8085";
-        map.fillRect(x + 63, y + 32, 3, 62);
-        map.fillStyle = "#c9c5bd";
-        map.fillRect(x + 27, y + 95, 74, 6);
-        map.fillStyle = "rgba(0,0,0,0.22)";
-        map.fillRect(x + 27, y + 101, 74, 4);
-        map.fillStyle = "rgba(40,30,25,0.08)";
-        map.fillRect(x + 32, y + 105, 6 + random() * 30, 23);
-      } else {
-        const wide = random() < 0.5;
-        const w = wide ? 78 : 46;
-        pane(x + 22, y + 36, w, 58, random() < 0.45, home);
-        frame(x + 22, y + 36, w, 58, "#8a8378", 4);
-        if (random() < 0.5) {
-          map.strokeStyle = "rgba(190,190,185,0.8)";
-          map.lineWidth = 2;
-          for (let i = 6; i < w; i += 9) {
-            map.beginPath();
-            map.moveTo(x + 22 + i, y + 60);
-            map.lineTo(x + 22 + i, y + 96);
-            map.stroke();
-          }
-        }
-        if (random() < 0.6) airCon(x + 84, y + 100);
-      }
-    }
-  }
-  if (style === "old") {
-    for (let i = 0; i < 70; i++) {
-      const x = random() * 1024;
-      const y = random() * 1024;
-      const h = 40 + random() * 160;
-      const stain = map.createLinearGradient(0, y, 0, y + h);
-      stain.addColorStop(0, "rgba(50,45,38,0.2)");
-      stain.addColorStop(1, "rgba(50,45,38,0)");
-      map.fillStyle = stain;
-      map.fillRect(x, y, 4 + random() * 14, h);
-    }
-    map.fillStyle = "#9b978e";
-    for (let i = 0; i < 4; i++) map.fillRect(i * 256 + 8, 0, 7, 1024);
-  }
-  map.fillStyle = "#fff";
-  map.fillRect(0, 1012, 12, 12);
-  glow.ctx.fillStyle = "#000";
-  glow.ctx.fillRect(0, 1012, 12, 12);
-  rough.ctx.fillStyle = "rgb(0,210,0)";
-  rough.ctx.fillRect(0, 1012, 12, 12);
-  return { map: toTexture(wall.canvas), glow: toTexture(glow.canvas), rough: toTexture(rough.canvas, false) };
-}
-
 export function glowTexture() {
   return canvasTexture(128, 128, (ctx) => {
     const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -250,6 +67,28 @@ export function glowTexture() {
     ctx.fillRect(0, 0, 128, 128);
   });
 }
+
+/** Light from a pair of headlamps on the road, spreading out ahead. */
+export const beamTexture = () => canvasTexture(128, 256, (ctx) => {
+  const image = ctx.createImageData(128, 256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) {
+    const ahead = 1 - y / 255, wide = 0.1 + ahead * 0.3;
+    let light = 0;
+    for (const lamp of [0.36, 0.64]) light += Math.exp(-(((x / 127 - lamp - (lamp - 0.5) * ahead * 0.7) / wide) ** 2) * 2.2);
+    const edge = Math.min(1, x / 24, (127 - x) / 24);
+    const fade = Math.min(1, ahead / 0.1) * (1 - ahead) ** 1.6;
+    image.data.set([255, 255, 255, Math.min(255, 235 * light * fade * edge)], (y * 128 + x) * 4);
+  }
+  ctx.putImageData(image, 0, 0);
+});
+
+/** A soft rectangle, for the shadow under a vehicle or a stall. */
+export const shadowTexture = () => canvasTexture(64, 64, (ctx) => {
+  const image = ctx.createImageData(64, 64);
+  const side = (t: number) => { const s = Math.min(1, Math.min(t, 1 - t) / 0.24); return s * s * (3 - 2 * s); };
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) image.data[(y * 64 + x) * 4 + 3] = 255 * side(x / 63) * side(y / 63);
+  ctx.putImageData(image, 0, 0);
+});
 
 const rounded = (ctx: Ctx, x: number, y: number, w: number, h: number, r: number) => {
   ctx.beginPath();
@@ -296,11 +135,49 @@ export const TALL_SIGNS: SignDesign[] = ([
   ["茶餐廳", "#5affb0", "#ffde5a", "#05221a"], ["唱片", "#d58aff", "#ff62a8", "#1a0626"], ["海味", "#6ac8ff", "#6affc0", "#051a28"], ["旅館", "#ff8ad8", "#ffd23a", "#260a20"],
 ] as const).map(([text, color, border, back]) => ({ text, color, border, back }));
 
+/** A plastic box with lamps inside and printed letters, as most newer signs are. */
+function lightBox(ctx: Ctx, x: number, y: number, w: number, h: number, { text, sub, color, border }: SignDesign, tall: boolean) {
+  const paper = new THREE.Color(color).lerp(new THREE.Color("#fff6e0"), 0.86).getStyle(), ink = new THREE.Color(border).lerp(new THREE.Color("#7a0f0c"), 0.75).multiplyScalar(0.6).getStyle();
+  ctx.fillStyle = paper;
+  ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = ink;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  if (tall) {
+    const gap = (h - 40) / text.length;
+    ctx.font = `900 ${Math.min(100, gap * 0.84)}px ${HK_FONT}`;
+    [...text].forEach((c, n) => ctx.fillText(c, x + w / 2, y + 20 + gap * (n + 0.53)));
+  } else {
+    ctx.fillRect(x, y + h * 0.74, w, h * 0.26);
+    ctx.font = `900 ${Math.min(150, (w * 0.86) / text.length)}px ${HK_FONT}`;
+    ctx.fillText(text, x + w / 2, y + h * 0.4);
+    ctx.fillStyle = paper;
+    ctx.font = "bold 40px Arial, sans-serif";
+    ctx.fillText(sub!, x + w / 2, y + h * 0.88, w * 0.9);
+  }
+  // Tubes show through, and the edges and joins are darker
+  for (let i = 0; i < 4; i++) {
+    const at = tall ? x + (w * (i + 0.5)) / 4 : y + (h * (i + 0.5)) / 4, r = (tall ? w : h) / 8;
+    const g = tall ? ctx.createLinearGradient(at - r, 0, at + r, 0) : ctx.createLinearGradient(0, at - r, 0, at + r);
+    for (const [stop, dark] of [[0, 0.24], [0.5, 0.04], [1, 0.24]]) g.addColorStop(stop, `rgba(30,18,8,${dark})`);
+    ctx.fillStyle = g;
+    if (tall) ctx.fillRect(at - r, y, r * 2, h);
+    else ctx.fillRect(x, at - r, w, r * 2);
+  }
+  ctx.fillStyle = "rgba(20,14,8,0.35)";
+  if (tall) ctx.fillRect(x, y + h / 2 - 1, w, 3);
+  else ctx.fillRect(x + w / 2 - 1, y, 3, h);
+  ctx.strokeStyle = "#3a3632";
+  ctx.lineWidth = 8;
+  ctx.strokeRect(x + 3, y + 3, w - 6, h - 6);
+}
+
 /** All the street signs in one picture: eight wide ones above sixteen tall ones. */
 export function signAtlas() {
   return canvasTexture(2048, 1024, (ctx) => {
-    WIDE_SIGNS.forEach(({ text, sub, color, border, back }, i) => {
-      const x = (i % 4) * 512, y = Math.floor(i / 4) * 256;
+    WIDE_SIGNS.forEach((sign, i) => {
+      const { text, sub, color, border, back } = sign, x = (i % 4) * 512, y = Math.floor(i / 4) * 256;
+      if (i % 3 === 1) return lightBox(ctx, x, y, 512, 256, sign, false);
       ctx.fillStyle = back;
       ctx.fillRect(x, y, 512, 256);
       ctx.strokeStyle = border;
@@ -315,8 +192,9 @@ export function signAtlas() {
       neonText(ctx, text, x + 256, y + 108, Math.min(124, 420 / text.length), color);
       neonText(ctx, sub!, x + 256, y + 194, 30, border);
     });
-    TALL_SIGNS.forEach(({ text, color, border, back }, i) => {
-      const x = i * 128;
+    TALL_SIGNS.forEach((sign, i) => {
+      const { text, color, border, back } = sign, x = i * 128;
+      if (i % 3 === 1) return lightBox(ctx, x, 512, 128, 512, sign, true);
       ctx.fillStyle = back;
       ctx.fillRect(x, 512, 128, 512);
       ctx.strokeStyle = border;
@@ -331,103 +209,131 @@ export function signAtlas() {
   });
 }
 
-/** Eight shopfronts, in two columns of four. The lit version leaves out everything that does not glow. */
-export function hkShops() {
-  const draw = (lit: boolean) => canvasTexture(1024, 1024, (ctx) => {
-    const random = seeded(77);
-    const solid = (color: string) => (lit ? "#000" : color);
-    const front = (i: number, name: string, back: string, ink: string, inside: [string, string], goods: (x: number, y: number) => void) => {
-      const x = (i % 2) * 512, y = Math.floor(i / 2) * 256;
-      ctx.fillStyle = solid("#5f5b54");
-      ctx.fillRect(x, y, 512, 256);
-      const g = ctx.createLinearGradient(0, y + 76, 0, y + 250);
-      g.addColorStop(0, inside[0]);
-      g.addColorStop(1, inside[1]);
-      ctx.fillStyle = g;
-      ctx.fillRect(x + 14, y + 76, 484, 176);
-      goods(x + 14, y + 76);
-      ctx.fillStyle = back;
-      ctx.fillRect(x + 4, y + 8, 504, 62);
+/** In the order that tools/shops.ts photographs them, twice over. */
+const NAMES: [zh: string, en: string, back: string, ink: string][] = [
+  ["祥記茶餐廳", "CHEUNG KEE CAFE", "#ece9dc", "#a8201a"], ["德興燒臘飯店", "TAK HING ROAST MEATS", "#a11c16", "#f4dc96"], ["萬安大藥房", "MAN ON DISPENSARY", "#f0f1ee", "#14613f"], ["豐收生果", "HARVEST FRUIT", "#1f5c36", "#f2e6a4"],
+  ["24 便利店", "OPEN ALL HOURS", "#d8731f", "#fbf8f0"], ["周記金行", "CHOW KEE GOLD", "#5e0c12", "#e8c25c"], ["明仔波鞋", "MING'S SPORTS SHOES", "#1c2850", "#f2f2ee"], ["昌盛海味", "CHEONG SHING DRIED SEAFOOD", "#6a3418", "#f2d9a0"],
+  ["永光電器", "WING KWONG ELECTRICAL", "#1d4a86", "#f2f4f6"], ["肥仔雲吞麵", "FAT BOY WONTON NOODLES", "#efe6cc", "#9c1d18"], ["新記五金", "SUN KEE HARDWARE", "#5b6a62", "#e4e0cc"], ["陳氏大廈", "CHAN'S MANSION", "#8f8a78", "#23383a"],
+  ["美美冰室", "MAY MAY ICE ROOM", "#cfe0d4", "#1d5a4a"], ["金牌燒鵝", "GOLD MEDAL ROAST GOOSE", "#e0a62c", "#7a120e"], ["百草堂中西藥", "HUNDRED HERBS PHARMACY", "#14573c", "#f0efe0"], ["鮮果園", "FRESH ORCHARD", "#e9e6da", "#b0301c"],
+  ["好鄰居士多", "GOOD NEIGHBOUR STORE", "#234f8c", "#f6e27a"], ["足金珠寶", "PURE GOLD JEWELLERS", "#b08a3a", "#4a0a0e"], ["波鞋街", "SNEAKER STREET", "#e4e4e0", "#1a1a1c"], ["南北行參茸", "NAM PAK GINSENG", "#8c1c18", "#f0dca0"],
+  ["日日鮮電器", "EVERYDAY APPLIANCES", "#c9241c", "#f8f6ee"], ["牛記粉麵", "NGAU KEE NOODLES", "#23493c", "#f0dc9c"], ["耀華洋服", "YIU WAH TAILORS", "#3a3a40", "#d8d2c0"], ["福來大樓", "FOOK LOI BUILDING", "#7c8480", "#f0ece0"],
+];
+
+/** The boards over the shops. In the lit version, the ones with lamps inside are brighter where the tubes are. */
+export function shopNames() {
+  const W = 1024, H = 170;
+  const random = seeded(9);
+  const board = createCanvas(2048, 2040), glow = createCanvas(2048, 2040);
+  NAMES.forEach(([zh, en, back, ink], n) => {
+    const x = (n % 2) * W, y = Math.floor(n / 2) * H, boxed = n % 12 < 10 && n % 5 !== 3;
+    const { ctx } = board;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, W, H);
+    ctx.clip();
+    ctx.fillStyle = back;
+    ctx.fillRect(x, y, W, H);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = ink;
+    const left = n % 3 === 0;
+    const size = Math.min(104, 640 / [...zh].length);
+    ctx.font = `900 ${size}px ${HK_FONT}`;
+    if (!boxed) {
+      // Raised letters throw a small shadow on a painted board
+      ctx.fillStyle = "rgba(0,0,0,0.4)";
+      ctx.fillText(zh, x + (left ? 640 : 512) + 4, y + 70 + 5);
       ctx.fillStyle = ink;
-      ctx.font = `bold 46px ${HK_FONT}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(name, x + 256, y + 40);
-      ctx.fillStyle = solid("#3b3e42");
-      for (const post of [0, 502]) ctx.fillRect(x + post, y + 72, 10, 184);
-    };
-    const shelves = (x: number, y: number, hue: () => number, rows = 3) => {
-      for (let row = 0; row < rows; row++) for (let i = 8; i < 470; i += 13) {
-        if (i > 200 && i < 280) continue;
-        ctx.fillStyle = `hsl(${hue()} 65% ${38 + random() * 25}%)`;
-        ctx.fillRect(x + i, y + 56 + row * 40, 11, 26);
-      }
-    };
-    front(0, "祥記茶餐廳", "#e8f7ea", "#c22a20", ["#f4fff2", "#7fae98"], (x, y) => {
-      for (let i = 0; i < 5; i++) {
-        ctx.fillStyle = "#a63a2a";
-        ctx.fillRect(x + 20 + i * 95, y + 98, 66, 74);
-        ctx.fillStyle = "#e9e2c8";
-        ctx.fillRect(x + 26 + i * 95, y + 118, 54, 8);
-      }
-      ctx.fillStyle = "#c22a20";
-      for (let i = 0; i < 9; i++) ctx.fillRect(x + 16 + i * 53, y + 12, 34, 44);
-    });
-    front(1, "德興燒臘", "#c8261c", "#ffe9a8", ["#ffe0a0", "#a65a20"], (x, y) => {
-      for (let i = 0; i < 13; i++) {
-        ctx.fillStyle = ["#8a3210", "#a8481a", "#7a240c"][i % 3];
-        ctx.beginPath();
-        ctx.ellipse(x + 26 + i * 36, y + 62, 12, 28, 0, 0, 7);
-        ctx.fill();
-        ctx.fillRect(x + 24 + i * 36, y + 14, 4, 30);
-      }
-      ctx.fillStyle = "#d9d4c6";
-      ctx.fillRect(x, y + 112, 484, 64);
-    });
-    front(2, "萬安大藥房", "#f5fbff", "#0f7a4a", ["#f8fcff", "#9fb8c4"], (x, y) => shelves(x, y, () => 180 + random() * 180));
-    front(3, "豐收生果", "#1f7a3a", "#fff3a0", ["#fff0b8", "#b8742c"], (x, y) => {
-      for (let row = 0; row < 3; row++) for (let i = 0; i < 24; i++) {
-        ctx.fillStyle = ["#e23a2a", "#f29a1f", "#8ac43a", "#f2d23a", "#c03a6a"][(Math.floor(i / 5) + row) % 5];
-        ctx.beginPath();
-        ctx.arc(x + 14 + i * 20, y + 92 + row * 30, 11, 0, 7);
-        ctx.fill();
-      }
-      ctx.fillStyle = "#ff3a2a";
-      for (let i = 0; i < 5; i++) {
-        ctx.beginPath();
-        ctx.arc(x + 50 + i * 96, y + 26, 18, Math.PI, 0);
-        ctx.fill();
-      }
-    });
-    front(4, "24 便利店", "#ff8a1f", "#ffffff", ["#ffffff", "#bcd0d4"], (x, y) => shelves(x, y, () => random() * 360));
-    front(5, "周記金行", "#7a0c12", "#ffd96a", ["#fff0c0", "#c48a2a"], (x, y) => {
-      ctx.fillStyle = "#8a1016";
-      ctx.fillRect(x, y + 60, 484, 116);
-      for (let i = 0; i < 90; i++) {
-        ctx.fillStyle = i % 3 ? "#ffd44a" : "#fff6c8";
-        ctx.fillRect(x + 12 + random() * 460, y + 70 + random() * 64, 9, 5);
-      }
-    });
-    front(6, "明仔波鞋", "#1a2a6c", "#ffffff", ["#eef4ff", "#8a98c0"], (x, y) => shelves(x, y, () => random() * 60, 3));
-    const x = 0, y = 768;
-    ctx.fillStyle = solid("#57534c");
-    ctx.fillRect(x + 512, y, 512, 256);
-    ctx.fillStyle = solid("#8a9092");
-    ctx.fillRect(x + 530, y + 60, 300, 196);
-    ctx.fillStyle = solid("#6c7274");
-    for (let line = y + 60; line < 1024; line += 9) ctx.fillRect(x + 530, line, 300, 2);
-    ctx.fillStyle = lit ? "#a0b890" : "#d5e4bd";
-    ctx.fillRect(x + 860, y + 50, 120, 206);
-    ctx.fillStyle = solid("#4a5458");
-    for (let bar = 860; bar < 985; bar += 15) ctx.fillRect(bar, y + 50, 4, 206);
-    ctx.fillStyle = solid("#b9ab8c");
-    ctx.fillRect(x + 530, y + 10, 300, 40);
-    ctx.fillStyle = solid("#3b5b86");
-    ctx.fillText("陳氏大廈", x + 680, y + 31);
+    }
+    ctx.fillText(zh, x + (left ? 640 : 512), y + 70, 760);
+    ctx.font = "bold 28px Arial, sans-serif";
+    ctx.fillText(en, x + (left ? 640 : 512), y + 143, 700);
+    if (left) {
+      ctx.beginPath();
+      ctx.arc(x + 130, y + 85, 62, 0, 7);
+      ctx.fill();
+      ctx.fillStyle = back;
+      ctx.font = `900 76px ${HK_FONT}`;
+      ctx.fillText([...zh][n === 4 ? 2 : 0], x + 130, y + 90);
+    }
+    ctx.fillStyle = ink;
+    ctx.globalAlpha = 0.8;
+    ctx.font = "bold 22px Arial, sans-serif";
+    ctx.fillText(`2${300 + n * 17} ${1000 + ((n * 2371) % 9000)}`, x + 930, y + 146);
+    ctx.globalAlpha = 1;
+    if (boxed) {
+      glow.ctx.drawImage(board.canvas, x, y, W, H, x, y, W, H);
+      // The tubes inside show through as bands, and the ends are always dimmer
+      const tubes = glow.ctx.createLinearGradient(0, y, 0, y + H);
+      for (const [at, dark] of [[0, 0.55], [0.3, 0.05], [0.5, 0.22], [0.7, 0.05], [1, 0.6]]) tubes.addColorStop(at, `rgba(0,0,0,${dark})`);
+      const ends = glow.ctx.createLinearGradient(x, 0, x + W, 0);
+      for (const [at, dark] of [[0, 0.6], [0.07, 0.05], [0.49, 0], [0.5, 0.2], [0.51, 0], [0.93, 0.05], [1, 0.6]]) ends.addColorStop(at, `rgba(0,0,0,${dark})`);
+      for (const dim of [tubes, ends]) { glow.ctx.fillStyle = dim; glow.ctx.fillRect(x, y, W, H); }
+    }
+    // Dirt runs down from the top edge
+    for (let i = 0; i < 60; i++) {
+      const h = 14 + random() * 90, g = ctx.createLinearGradient(0, y, 0, y + h);
+      g.addColorStop(0, "rgba(40,34,26,0.22)");
+      g.addColorStop(1, "rgba(40,34,26,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x + random() * W, y, 3 + random() * 16, h);
+    }
+    ctx.strokeStyle = "rgba(20,18,16,0.7)";
+    ctx.lineWidth = 7;
+    ctx.strokeRect(x + 2, y + 2, W - 4, H - 4);
+    ctx.restore();
   });
-  return { map: draw(false), glow: draw(true) };
+  return { map: toTexture(board.canvas), glow: toTexture(glow.canvas) };
 }
 
+/** Four things set into the ground: a manhole cover, a drain, raised yellow paving and a patch of newer tar. */
+export const fittings = () => canvasTexture(1024, 256, (ctx) => {
+  const random = seeded(4);
+  ctx.fillStyle = "#3a3a3a";
+  ctx.beginPath();
+  ctx.arc(128, 128, 122, 0, 7);
+  ctx.fill();
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = "#1e1e1e";
+  for (const r of [108, 62]) { ctx.beginPath(); ctx.arc(128, 128, r, 0, 7); ctx.stroke(); }
+  ctx.fillStyle = "#555452";
+  for (let i = 0; i < 24; i++) for (const r of [84, 40]) if (r > 60 || i % 2) { ctx.save(); ctx.translate(128, 128); ctx.rotate((i / 24) * Math.PI * 2); ctx.fillRect(r - 12, -5, 24, 10); ctx.restore(); }
+  ctx.fillStyle = "#2c2b2a";
+  ctx.fillRect(262, 40, 244, 176);
+  ctx.fillStyle = "#6b6863";
+  ctx.fillRect(268, 46, 232, 164);
+  ctx.fillStyle = "#080808";
+  for (let i = 0; i < 11; i++) ctx.fillRect(280 + i * 20, 58, 10, 140);
+  ctx.fillStyle = "#b8902c";
+  ctx.fillRect(512, 0, 256, 256);
+  for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) {
+    const x = 512 + 21 + a * 42.6, y = 21 + b * 42.6;
+    ctx.fillStyle = "#7a5c14";
+    ctx.beginPath(); ctx.arc(x + 2, y + 3, 13, 0, 7); ctx.fill();
+    ctx.fillStyle = "#cfa43c";
+    ctx.beginPath(); ctx.arc(x, y, 11, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = "#2f3032";
+  ctx.fillRect(772, 4, 248, 248);
+  for (let i = 0; i < 2600; i++) { ctx.fillStyle = ["#38393b", "#29292b", "#404143"][i % 3]; ctx.fillRect(772 + random() * 245, 4 + random() * 245, 3, 3); }
+  ctx.strokeStyle = "#1c1c1d";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(775, 7, 242, 242);
+});
+
+/** Painted at crossings, for people about to step out. */
+export const lookText = () => canvasTexture(512, 256, (ctx) => {
+  ctx.fillStyle = "#e4e2da";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `bold 120px ${HK_FONT}`;
+  ctx.fillText("望右", 190, 74);
+  ctx.font = "bold 78px Arial, sans-serif";
+  ctx.fillText("LOOK RIGHT", 256, 196, 490);
+  ctx.beginPath();
+  ctx.moveTo(350, 74); ctx.lineTo(420, 74 - 44); ctx.lineTo(420, 60); ctx.lineTo(490, 60); ctx.lineTo(490, 88); ctx.lineTo(420, 88); ctx.lineTo(420, 74 + 44);
+  ctx.fill();
+});
 /** The hand-lettered board that says where a minibus goes. */
 export function minibusBoard(zh: string, sub: string) {
   return canvasTexture(512, 128, (ctx) => {

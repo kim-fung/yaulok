@@ -61,7 +61,7 @@ $("pips").innerHTML = "<i></i>".repeat(SEATS);
 const pips = [...$("pips").children];
 
 let sim = newSim();
-let cars = new Cars(scene, sim.traffic.cars);
+let cars = new Cars(scene, sim.traffic.cars, place.id);
 /** The title screen plays itself. */
 let driver: Driver | undefined = new Driver();
 let playing = false;
@@ -90,11 +90,11 @@ function prepare(next: Shift) {
     city = buildCity(scene, place);
     people.populate(place);
   }
-  stage.setMood(next.time, next.weather);
+  stage.setMood(next.time, next.weather, next.place === "kowloon");
   sound.setRain({ clear: 0, mist: 0, rain: 0.5, storm: 1.1 }[next.weather]);
   sim = newSim();
   cars.dispose();
-  cars = new Cars(scene, sim.traffic.cars);
+  cars = new Cars(scene, sim.traffic.cars, place.id);
   people.clear();
   labels.replaceChildren();
   tags.clear();
@@ -653,13 +653,15 @@ function aimCamera(dt: number) {
 }
 
 let nextStrike = 0;
-const middle = new THREE.Vector3();
+const middle = new THREE.Vector3(), sight = new THREE.Frustum(), toScreen = new THREE.Matrix4();
 function draw(dt: number) {
   aimCamera(dt);
   middle.set(sim.bus.x, 0, sim.bus.z);
   bus.update(sim, input.brake > 0 || sim.speed < 0.2, clock, dt);
-  cars.update(sim.traffic.cars, clock);
-  people.update(sim.groups, middle, clock, dt);
+  // Nobody out of sight needs drawing
+  sight.setFromProjectionMatrix(toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  cars.update(sim.traffic.cars, clock, sight);
+  people.update(sim.groups, middle, clock, dt, sight);
   city.update(sim.time);
   const wanted = sim.wanted();
   city.landmarks.forEach((landmark, i) => landmark.update(playing ? wanted[i] : 0, clock));

@@ -2,13 +2,13 @@
 
 ### [▶ Play in your browser](https://kim-fung.github.io/yaulok/)
 
-![A red minibus turning into a rainy, neon-lit street beside a night market](public/street.jpg)
+![A red minibus on a wet Kowloon street at night, passing a brightly lit pharmacy under neon signs](public/street.jpg)
 
 A browser game about driving a red minibus through neon-lit Kowloon and out to the New Territories. There is no timetable and there are few fixed stops. Pick people up, weave through traffic, and pull over when someone shouts.
 
 *Yau lok!* (有落, "someone's getting off") is what passengers call out on a Hong Kong minibus. The streets, shops, people and landmarks are made up.
 
-![The minibus on a highway at dusk, with a country park beside the road and hills behind](public/highway.jpg)
+![The minibus on a country road at first light, with trees and hills around it](public/highway.jpg)
 
 - **Two routes.** Kowloon is a three-minute shift. The New Territories run takes five, through a tunnel and along a fast road to a village terminus. It opens once you have earned $400.
 - **A garage.** Takings are saved. Spend them on the engine, brakes, paint, horns and destination boards.
@@ -48,7 +48,7 @@ Hold the brake to stop, then press it again to reverse.
 
 ## Code
 
-Everything is made in code: there are no model, texture or sound files. The music is made up as it plays. Shouts use the device's Cantonese voice if it has one.
+Vehicles, people, signs and landmarks are built in code. Shops, building fronts and trees are detailed 3D scenes, photographed ahead of time into the pictures in `public/scans`, along with scanned surfaces and skies. There are no sound files: the music is made up as it plays, and shouts use the device's Cantonese voice if it has one.
 
 - `src/plan.ts`: the maps, with streets, landmarks, stops and each route's settings
 - `src/shift.ts`: times of day, weather and today's shift
@@ -57,10 +57,14 @@ Everything is made in code: there are no model, texture or sound files. The musi
 - `src/sim.ts`: the rules, with no graphics. Fares, tips, fines and handling are set here
 - `src/traffic.ts`: other vehicles, traffic lights and rivals
 - `src/bot.ts`: the automatic driver, used by the tests and the title screen
-- `src/city.ts`, `src/hills.ts`, `src/landmarks.ts`, `src/vehicles.ts` and `src/people.ts`: everything you see
-- `src/materials.ts`, `src/stage.ts` and `src/shading.ts`: neon light, rain and wet reflections
+- `src/city.ts`, `src/hills.ts`, `src/landmarks.ts`, `src/bodies.ts`, `src/vehicles.ts` and `src/people.ts`: everything you see
+- `src/materials.ts`, `src/scans.ts`, `src/stage.ts` and `src/shading.ts`: surfaces, light, rain and wet reflections
 - `src/sound.ts` and `src/music.ts`: engine, alarms, shouts and music
 - `src/map.ts` and `src/main.ts`: the map, display, controls and game loop
+
+To remake the pictures, run `node tools/bake.mjs --fetch` and `npm run dev`, open `/tools/bake.html` and call `bake(name)` in the console for each job in `tools/bake.ts`.
+
+The scanned surfaces, skies, trees and air conditioners are from [Poly Haven](https://polyhaven.com), which gives them away under CC0.
 
 `src/shading.ts` and part of `src/textures.ts` come from [kakueki](https://github.com/kim-fung/kakueki).
 

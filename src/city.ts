@@ -1,27 +1,36 @@
 import * as THREE from "three";
 import { buildLandmarks } from "./landmarks.ts";
-import { ball, box, city, crop, isShared, lights, mats, merge, paint, tube } from "./materials.ts";
+import { ball, box, city, cover, crop, distant, isShared, lights, mats, merge, paint, shadow, shine, spread, tube, waves } from "./materials.ts";
 import { buildHills } from "./hills.ts";
 import { DIRS, HALF, PAVEMENT, headingOf, leftOf, seeded, type Block, type Place, type Side } from "./plan.ts";
 import { greenAt } from "./traffic.ts";
-import { TALL_SIGNS, WIDE_SIGNS, facadeTextures, grainTexture, hkShops, roadText, signAtlas, skyline, yellowBox, type FacadeStyle } from "./textures.ts";
+import reliefs from "./relief.json";
+import { bumps, scan } from "./scans.ts";
+import { TALL_SIGNS, WIDE_SIGNS, fittings, lookText, roadText, shopNames, signAtlas, skyline, yellowBox } from "./textures.ts";
 
 const FLOOR = 3.1;
 const BAY = 3.1;
+/** Landmarks with no shops beneath them, and the colour of the wall there. */
+const FRONTS: Record<string, number> = { Hospital: 0xc2c6c4, Cinema: 0x4a3638, "Mahjong Parlour": 0x5d6a5c };
 /** Upper floors jut out over the pavement, as they do on old Hong Kong shophouses. */
 const JUT = 2;
 const SHOP = 4.2;
 
-const STYLES: FacadeStyle[] = ["old", "tile", "apartment"];
-const PALETTE: Record<string, number[]> = {
-  old: [0xc9b79a, 0x9fb3a6, 0xc99a86, 0xa9b4bd, 0xd0c39a, 0xb58f7c],
-  tile: [0xc98a8a, 0x8fb0a8, 0xd2c6b2, 0xa88f7e, 0x8a9ab0],
-  apartment: [0xd8cdb8, 0xb7c4b8, 0xcfa894, 0xbfc3cc, 0xe0c7a4],
+/** The three photographed building fronts, each eight bays by eight floors. */
+const STYLES = ["old", "tile", "apartment"] as const;
+type Style = (typeof STYLES)[number];
+const PALETTE: Record<Style, number[]> = {
+  old: [0xc4b69c, 0xa9b3a8, 0xc3a08c, 0xa8adb0, 0xcbbf9c, 0xae9484, 0xd0ccc0],
+  tile: [0xc2a09a, 0xa3b2ac, 0xd0c8b8, 0xa89a8c, 0x9aa4b0, 0xd8d5cc],
+  apartment: [0xd4ccbc, 0xb6bdb4, 0xc8ac9c, 0xb9bcc2, 0xd6c6aa],
 };
-const AWNINGS = [0x2f7a4a, 0xb33327, 0x2b5aa0, 0xc98a1f, 0x6a4a8a, 0x3a8a88];
-
-const WASHING = [0xd8d4c8, 0x5a7fa8, 0xb85a4a, 0x7a9a6a, 0xd8b04a, 0x44505e];
-
+/** The parts of each front that stick out, by bay: left, bottom, width, height and depth. */
+const RELIEF = Object.fromEntries(STYLES.map((style) => {
+  const bays: number[][][] = Array.from({ length: 64 }, () => []);
+  for (const [bay, ...part] of reliefs[style]) bays[bay].push(part);
+  return [style, bays];
+})) as Record<Style, number[][][]>;
+const AWNINGS = [0x2c5a40, 0x8a3228, 0x2f4a74, 0x8f7030, 0x55514a, 0x35605e];
 interface Lot { x: number; z: number; /** Out towards the road, and along the kerb. */ nx: number; nz: number }
 
 const NORMALS: Record<Side, [number, number]> = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
@@ -39,9 +48,13 @@ export function buildCity(scene: THREE.Scene, place: Place) {
   const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
   const between = (low: number, high: number) => low + random() * (high - low);
 
-  const walls: Record<string, THREE.BufferGeometry[]> = { old: [], tile: [], apartment: [] };
-  const shopFronts: THREE.BufferGeometry[] = [];
-  const props: THREE.BufferGeometry[] = [];
+  const walls: Record<Style, THREE.BufferGeometry[]> = { old: [], tile: [], apartment: [] };
+  const concrete: THREE.BufferGeometry[] = [];
+  const rooms: THREE.BufferGeometry[] = [];
+  const shutters: THREE.BufferGeometry[] = [];
+  const names: THREE.BufferGeometry[] = [];
+  const shadows: THREE.BufferGeometry[] = [];
+  const details: THREE.BufferGeometry[] = [];  const props: THREE.BufferGeometry[] = [];
   const lit: THREE.BufferGeometry[] = [];
   const signs: THREE.BufferGeometry[] = [];
 
@@ -49,23 +62,108 @@ export function buildCity(scene: THREE.Scene, place: Place) {
   const face = (geometry: THREE.BufferGeometry, { x, z, nx, nz }: Lot, along = 0, out = 0) =>
     geometry.rotateY(Math.atan2(nx, nz)).translate(x + nz * along + nx * out, 0, z - nx * along + nz * out);
 
-  function facade(style: string, w: number, h: number, d: number, color: number) {
-    const g = new THREE.BoxGeometry(w, h, d);
-    const { uv } = g.attributes;
-    const shift = Math.floor(random() * 8) / 8, rise = Math.floor(random() * 8) / 8;
-    for (let i = 0; i < uv.count; i++) {
-      const side = Math.floor(i / 4);
-      if (side === 2 || side === 3) uv.setXY(i, 0.004, 0.004);
-      else {
-        const across = Math.max(1, Math.round((side < 2 ? d : w) / BAY));
-        uv.setXY(i, shift + (uv.getX(i) * across) / 8, rise + (uv.getY(i) * Math.round(h / FLOOR)) / 8);
+  /** One upright side of a building, facing the way its lot does, from the bottom of the upper floors. */
+  function facade(style: Style, lot: Lot, w: number, floors: number, base: number, out: number, color: number, deep = true) {
+    const across = Math.max(1, Math.round(w / BAY)), first = Math.floor(random() * 8), low = Math.floor(random() * 8);
+    const wide = w / across;
+    walls[style].push(paint(face(crop(new THREE.PlaneGeometry(w, floors * FLOOR).translate(0, base + (floors * FLOOR) / 2, 0), first / 8, low / 8, across / 8, floors / 8), lot, 0, out), color, true));
+    if (!deep) return;
+    for (let floor = 0; floor < Math.min(floors, 10); floor++) for (let bay = 0; bay < across; bay++) {
+      const col = (first + bay) % 8, row = (low + floor) % 8;
+      for (const [x, y, pw, ph, depth] of RELIEF[style][row * 8 + col]) {
+        const stretch = wide / BAY, g = new THREE.BoxGeometry(pw * stretch, ph, depth).toNonIndexed(), { uv } = g.attributes;
+        const u = (col + x / BAY) / 8, v = (row + y / FLOOR) / 8, du = pw / BAY / 8, dv = ph / FLOOR / 8;
+        // The front shows its part of the picture, the sides repeat its edge, and the top and bottom are its rim
+        for (let i = 0; i < uv.count; i++) {
+          const side = Math.floor(i / 6), s = uv.getX(i), t = uv.getY(i);
+          if (side < 2) uv.setXY(i, u + (side ? s : 1 - s) * Math.min(du, 0.018) + (side ? 0 : du - Math.min(du, 0.018)), v + t * dv);
+          else uv.setXY(i, u + s * du, side < 4 ? v + t * Math.min(dv, 0.004) : v + t * dv);
+        }
+        const keep = 30;
+        for (const name of ["position", "normal", "uv"]) g.setAttribute(name, new THREE.BufferAttribute(g.attributes[name].array.slice(0, keep * g.attributes[name].itemSize), g.attributes[name].itemSize));
+        g.translate((bay + 0.5) * wide - w / 2 + (x + pw / 2 - BAY / 2) * stretch, base + floor * FLOOR + y + ph / 2, depth / 2);
+        walls[style].push(paint(face(g, lot, 0, out), color, true));
       }
     }
-    walls[style].push(paint(g, color, true));
   }
 
+  /** The inside of a shop, whose photograph is laid over a real room so that it shifts as you pass. */
+  function room(lot: Lot, along: number, out: number, w: number, shop: number, bright: number) {
+    const DEEP = 1.15, AWAY = 7, EYE = 1.6, H = 3.04, W = 5.4;
+    const col = shop % 4, row = Math.floor(shop / 4);
+    const sides = [
+      new THREE.PlaneGeometry(W, H, 4, 3).translate(0, H / 2, -DEEP), new THREE.PlaneGeometry(W, DEEP, 4, 5).rotateX(-Math.PI / 2).translate(0, 0, -DEEP / 2), new THREE.PlaneGeometry(W, DEEP, 4, 5).rotateX(Math.PI / 2).translate(0, H, -DEEP / 2),
+      new THREE.PlaneGeometry(DEEP, H, 5, 3).rotateY(Math.PI / 2).translate(-W / 2, H / 2, -DEEP / 2), new THREE.PlaneGeometry(DEEP, H, 5, 3).rotateY(-Math.PI / 2).translate(W / 2, H / 2, -DEEP / 2),
+    ];
+    for (const g of sides) {
+      const { position, uv } = g.attributes;
+      for (let i = 0; i < uv.count; i++) {
+        const near = AWAY / (AWAY - position.getZ(i));
+        const u = THREE.MathUtils.clamp((position.getX(i) * near) / W + 0.5, 0.004, 0.996), v = THREE.MathUtils.clamp((EYE + (position.getY(i) - EYE) * near) / H, 0.004, 0.996);
+        uv.setXY(i, (col + u) / 4, 1 - (row + 1 - v) / 3);
+      }
+      rooms.push(paint(face(g.scale(w / W, 2.95 / H, 1).translate(0, 0.2, 0), lot, along, out), new THREE.Color(bright, bright, bright), true));
+    }
+  }
+
+  let lastShop = 0;
+  /** A shop between two pillars, with its name above it. */
+  function shopFront(lot: Lot, along: number, out: number, w: number) {
+    const roll = random();
+    let shop = roll < 0.1 ? 10 : roll < 0.2 ? 11 : (lastShop + 1 + Math.floor(random() * 9)) % 10;
+    if (shop < 10) lastShop = shop;
+    const wide = w - 0.5;
+    // Some landmarks have their own front, which takes up the whole ground floor
+    const [px, pz] = [lot.x + lot.nz * along, lot.z - lot.nx * along];
+    const front = place.landmarks.find(({ name }, n) => name in FRONTS && Math.hypot(stops[n].x - px, stops[n].z - pz) < 7 + w / 2);
+    if (front) {
+      concrete.push(cover(face(new THREE.BoxGeometry(w, 4.25, 0.3).translate(0, 2.13, -0.15), lot, along, out), FRONTS[front.name]));
+      return;
+    }
+    const add = (list: THREE.BufferGeometry[], g: THREE.BufferGeometry, color: THREE.ColorRepresentation, keep = false) => list.push(paint(face(g, lot, along, out), color, keep));
+    for (const side of [-1, 1]) concrete.push(cover(face(new THREE.BoxGeometry(0.26, 3.1, 0.3).translate(side * (w / 2 - 0.13), 1.65, -0.02), lot, along, out), 0xb9b2a4, 2));
+    concrete.push(cover(face(new THREE.BoxGeometry(w, 1.1, 0.2).translate(0, 3.7, -0.12), lot, along, out), 0x8f8a80));
+    if (shop === 10) {
+      const u = 2 / 4;
+      add(shutters, crop(new THREE.PlaneGeometry(wide, 2.95).translate(0, 1.67, -0.12), u + 0.003, 0.003, 0.244, 0.327), 0xffffff, true);
+    } else room(lot, along, out - 0.02, wide, shop, shop === 11 ? 0.62 : [0.8, 0.85, 0.86, 0.85, 0.9, 0.85, 0.8, 0.85, 0.78, 0.82][shop]);
+    // Its name, on a light box or a painted board
+    const pick = shop + (random() < 0.5 ? 0 : 12), high = 0.92;
+    add(props, new THREE.BoxGeometry(w - 0.12, high, 0.3).translate(0, 3.68, 0.1), 0x2b2a29);
+    add(names, crop(new THREE.PlaneGeometry(w - 0.2, high - 0.08).translate(0, 3.68, 0.256), (pick % 2) / 2, 1 - (Math.floor(pick / 2) + 1) / 12, 0.5, 1 / 12), 0xffffff, true);
+    add(props, new THREE.BoxGeometry(wide, 0.09, 0.24).translate(0, 3.17, 0.02), 0x6d6f70);
+    add(concrete, cover(new THREE.BoxGeometry(wide + 0.1, 0.07, 0.36).translate(0, 0.18, 0.05), 0xa9a498), 0xa9a498, true);
+    shadows.push(face(shadow(w + 0.4, 1.3, 0, 0, 0.176), lot, along, out + 0.15));
+    if (shop < 10) lights.add(lot.x + lot.nz * along + lot.nx * (out + 1.4), lot.z - lot.nx * along + lot.nz * (out + 1.4), 5.5, ["#eef6ea", "#ffd9a0", "#f2f8ff", "#ffd090", "#eef6ff", "#ffcf9a", "#f4f6ff", "#ffdca8", "#eaf2ff", "#ffe2b4"][shop], 0.3);
+    if (random() < 0.34) {
+      const color = pick % 2 ? AWNINGS[pick % 6] : AWNINGS[(pick * 5 + 1) % 6];
+      add(props, new THREE.BoxGeometry(w - 0.3, 0.03, 1.5).rotateX(0.3).translate(0, 3.12, 0.95), color);
+      add(props, new THREE.BoxGeometry(w - 0.3, 0.22, 0.02).translate(0, 2.8, 1.66), color);
+      for (const side of [-1, 1]) add(props, new THREE.CylinderGeometry(0.018, 0.018, 1.55, 6).rotateX(Math.PI / 2 + 0.3).translate(side * (w / 2 - 0.3), 3.06, 0.95), 0x8f9294);
+    }
+    // Things left outside
+    const stuff = random();
+    if (stuff < 0.3 && shop < 10) for (let i = 0; i < 2 + Math.floor(random() * 4); i++) {
+      // Each pair is a stack
+      const x = (i < 2 ? -1 : 1) * (wide / 2 - 0.35 - Math.floor(i / 2) * 0.12), bh = 0.36;
+      add(props, new THREE.BoxGeometry(between(0.36, 0.55), bh, between(0.3, 0.42)).rotateY(between(-0.2, 0.2)).translate(x, 0.17 + bh / 2 + (i % 2) * 0.36, 0.45), shop === 3 || shop === 7 ? [0xd8d4c8, 0x3a6a8a, 0x4a7a54][i % 3] : [0xa88458, 0x9a774c, 0xb08e62][i % 3]);
+    } else if (stuff < 0.42) {
+      for (const lean of [-1, 1]) add(props, new THREE.CylinderGeometry(0.13, 0.11, 0.3, 12).translate(lean * (wide / 2 - 0.1), 0.32, 0.42), 0x6b4334);
+      for (const lean of [-1, 1]) for (let i = 0; i < 7; i++) add(props, new THREE.ConeGeometry(0.05, between(0.5, 0.8), 4).rotateZ(Math.sin(i * 2.4) * 0.5).rotateX(Math.cos(i * 2.4) * 0.5).translate(lean * (wide / 2 - 0.1) + Math.sin(i * 2.4) * -0.12, 0.72, 0.42 + Math.cos(i * 2.4) * 0.12), [0x33502a, 0x415f33][i % 2]);
+    }
+  }
+  const hung: { x: number; z: number; i: number }[] = [];
+  /** Picks a design that no other sign nearby is using. */
+  function design(count: number, lot: Lot, along: number, from = 0) {
+    const x = lot.x + lot.nz * along, z = lot.z - lot.nx * along, first = Math.floor(random() * count);
+    const near = (i: number) => Math.min(1000, ...hung.filter((s) => s.i === i + from).map((s) => Math.hypot(s.x - x, s.z - z)));
+    const order = Array.from({ length: count }, (_, n) => (first + n) % count);
+    const i = order.find((n) => near(n) > 60) ?? order.reduce((a, b) => (near(b) > near(a) ? b : a));
+    hung.push({ x, z, i: i + from });
+    return i;
+  }
   function wideSign(lot: Lot, along: number, y: number, w: number) {
-    const i = Math.floor(random() * WIDE_SIGNS.length);
+    const i = design(WIDE_SIGNS.length, lot, along);
     const h = w / 2;
     const middle = -JUT + 0.3 + w / 2;
     for (const turn of [1, -1]) {
@@ -74,11 +172,11 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     }
     props.push(paint(face(new THREE.BoxGeometry(0.28, h + 0.1, w + 0.1).translate(0, y, 0), lot, along, middle), 0x24201f));
     for (const bar of [h / 2 + 0.35, -h / 2 - 0.2]) props.push(paint(face(new THREE.BoxGeometry(0.1, 0.1, w + 0.6).translate(0, y + bar, 0), lot, along, middle - 0.3), 0x4a4a4a));
-    lights.add(lot.x + lot.nz * along + lot.nx * 2.5, lot.z - lot.nx * along + lot.nz * 2.5, 17, WIDE_SIGNS[i].color, 0.34);
+    lights.add(lot.x + lot.nz * along + lot.nx * 2.5, lot.z - lot.nx * along + lot.nz * 2.5, 17, WIDE_SIGNS[i].color, 0.38);
   }
 
   function tallSign(lot: Lot, along: number, y: number, h: number) {
-    const i = Math.floor(random() * TALL_SIGNS.length);
+    const i = design(TALL_SIGNS.length, lot, along, WIDE_SIGNS.length);
     const w = h / 4;
     const middle = -JUT + 0.3 + w / 2;
     for (const turn of [1, -1]) {
@@ -86,72 +184,57 @@ export function buildCity(scene: THREE.Scene, place: Place) {
       signs.push(paint(face(g.rotateY((turn * Math.PI) / 2).translate(turn * 0.14, y, 0), lot, along, middle), 0xffffff, true));
     }
     props.push(paint(face(new THREE.BoxGeometry(0.24, h + 0.1, w + 0.08).translate(0, y, 0), lot, along, middle), 0x24201f));
-    lights.add(lot.x + lot.nz * along + lot.nx, lot.z - lot.nx * along + lot.nz, 11, TALL_SIGNS[i].color, 0.32);
+    lights.add(lot.x + lot.nz * along + lot.nx, lot.z - lot.nx * along + lot.nz, 11, TALL_SIGNS[i].color, 0.36);
   }
 
-  let lastShop = 0;
   /** One building. The lot is where the middle of its front meets the kerb. */
   function building(lot: Lot, w: number, depth: number, { plain = false, corner = 0, village = false } = {}) {
     const style = village ? "tile" : pick(STYLES);
-    const color = pick(PALETTE[style]);
+    const color = village ? pick([0xd8d4c8, 0xcfc3b0, 0xb9c0bc, 0xd2b8a4]) : pick(PALETTE[style]);
     const tower = random() < 0.16;
     const floors = village ? 3 : tower ? 14 + Math.floor(random() * 8) : 5 + Math.floor(random() * 6);
     const h = floors * FLOOR;
-    const back = PAVEMENT + depth / 2;
     const at = (out: number) => [lot.x + lot.nx * out, lot.z + lot.nz * out] as const;
     const sideways = Math.abs(lot.nx) > 0.5;
+    /** The lot of one of the building's other sides. */
+    const flank = (side: number, back: number): Lot => ({ x: lot.x + lot.nz * side * (w / 2) - lot.nx * back, z: lot.z - lot.nx * side * (w / 2) - lot.nz * back, nx: lot.nz * side, nz: -lot.nx * side });
 
     // Upper floors
     const deep = depth + PAVEMENT - JUT;
     const [ux, uz] = at(-JUT - deep / 2);
-    facade(style, sideways ? deep : w, h, sideways ? w : deep, color);
-    walls[style].at(-1)!.translate(ux, SHOP + h / 2, uz);
+    facade(style, lot, w, floors, SHOP, -JUT, color);
+    for (const side of [-1, 1]) facade(style, flank(side, JUT + deep / 2), deep, floors, SHOP, 0, color, side === corner);
+    facade(style, { x: ux - lot.nx * (deep / 2), z: uz - lot.nz * (deep / 2), nx: -lot.nx, nz: -lot.nz }, w, floors, SHOP, 0, color, false);
+    const slab = (y: number, thick: number, tone: number, spare = 0) => concrete.push(cover(new THREE.BoxGeometry((sideways ? deep : w) + spare, thick, (sideways ? w : deep) + spare).translate(ux, y, uz), tone));
+    slab(SHOP + 0.05, 0.2, 0x9a958a, 0.06);
+    // The roof has a wall round its edge, with tanks, sheds and aerials behind
+    const top = SHOP + h;
+    slab(top + 0.05, 0.1, 0x6f6b64);
+    for (const [out, along, bw, bd] of [[-JUT - 0.1, 0, w, 0.2], [-JUT - deep + 0.1, 0, w, 0.2], [-JUT - deep / 2, w / 2 - 0.1, 0.2, deep], [-JUT - deep / 2, 0.1 - w / 2, 0.2, deep]]) concrete.push(cover(face(new THREE.BoxGeometry(bw, 1.1, bd).translate(0, top + 0.55, 0), lot, along, out), 0xa39e92));
+    const roomAt = between(-w / 4, w / 4);
+    concrete.push(cover(face(new THREE.BoxGeometry(3, 2.6, 3).translate(0, top + 1.3, 0), lot, roomAt, -JUT - 5), 0x928d82));
+    props.push(paint(face(new THREE.CylinderGeometry(0.7, 0.7, 1.3, 12).translate(0, top + 3.2, 0), lot, roomAt, -JUT - 5), 0x8d9698));
+    for (let i = 0; i < 3; i++) {
+      const along = between(-w / 2 + 1, w / 2 - 1), tall = between(1.8, 3.4), back = -JUT - between(1, 4);
+      props.push(paint(face(new THREE.CylinderGeometry(0.025, 0.025, tall, 5).translate(0, top + tall / 2, 0), lot, along, back), 0x5e6060));
+      for (let bar = 0; bar < 4; bar++) props.push(paint(face(new THREE.BoxGeometry(0.9 - bar * 0.14, 0.02, 0.02).translate(0, top + tall - 0.1 - bar * 0.16, 0), lot, along, back), 0x5e6060));
+    }
+
     // Ground floor
-    const [gx, gz] = at(-back);
-    props.push(box(sideways ? depth : w, SHOP, sideways ? w : depth, gx, SHOP / 2, gz, 0x4d4842));
-    const shops = Math.max(1, Math.round(w / 6));
+    const shops = Math.max(1, Math.round(w / 5.6));
     if (village) {
-      const g = new THREE.PlaneGeometry(w - 0.3, SHOP - 0.4).translate(0, SHOP / 2, 0);
-      const { uv } = g.attributes;
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.375, 0.25 + uv.getY(i) * 0.125);
-      walls[style].push(paint(face(g, lot, 0, -PAVEMENT + 0.06), color, true));
-    } else for (let i = 0; i < shops; i++) {
-      const along = ((i + 0.5) / shops - 0.5) * w;
-      // Never the same shop twice in a row
-      const n = random() < 0.12 ? 7 : (lastShop + 1 + Math.floor(random() * 6)) % 7;
-      if (n < 7) lastShop = n;
-      const g = crop(new THREE.PlaneGeometry(w / shops, SHOP - 0.1).translate(0, SHOP / 2, 0), (n % 2) / 2, 1 - (Math.floor(n / 2) + 1) / 4, 0.5, 0.25);
-      shopFronts.push(paint(face(g, lot, along, -PAVEMENT + 0.06), 0xffffff, true));
-      if (n < 7) lights.add(lot.x + lot.nz * along - lot.nx * 2.4, lot.z - lot.nx * along - lot.nz * 2.4, 7, ["#fff0d0", "#ffd9a0", "#e8f4ff"][n % 3], 0.2);
-      if (random() < 0.5) props.push(paint(face(new THREE.BoxGeometry(w / shops - 0.4, 0.08, 1.7).rotateX(0.25).translate(0, 3.35, 0), lot, along, -PAVEMENT + 0.9), pick(AWNINGS)));
-    }
-    if (corner && !village) {
+      facade(style, lot, w, 1, 0.9, -PAVEMENT, color);
+      concrete.push(cover(face(new THREE.BoxGeometry(w, 0.9, 0.3).translate(0, 0.45, 0), lot, 0, -PAVEMENT - 0.1), 0x8d877a));
+    } else for (let i = 0; i < shops; i++) shopFront(lot, ((i + 0.5) / shops - 0.5) * w, -PAVEMENT, w / shops);
+    for (const side of [-1, 1]) {
       // The side of a building on a corner has shops too
-      const side: Lot = { x: lot.x + lot.nz * corner * (w / 2), z: lot.z - lot.nx * corner * (w / 2), nx: lot.nz * corner, nz: -lot.nx * corner };
-      for (const back of [PAVEMENT + 3, PAVEMENT + 9]) {
-        const n = Math.floor(random() * 7);
-        const g = crop(new THREE.PlaneGeometry(5.9, SHOP - 0.1).translate(0, SHOP / 2, 0), (n % 2) / 2, 1 - (Math.floor(n / 2) + 1) / 4, 0.5, 0.25);
-        shopFronts.push(paint(face(g, side, corner * back, 0.06), 0xffffff, true));
-      }
+      const isOpen = side === corner && !village, from = isOpen ? PAVEMENT + 2.2 : PAVEMENT, end = PAVEMENT + depth;
+      const spans = isOpen ? [[PAVEMENT, from]] : [[PAVEMENT, end]];
+      for (const [a, b] of spans) concrete.push(cover(face(new THREE.PlaneGeometry(b - a, SHOP).translate(0, SHOP / 2, 0), flank(side, (a + b) / 2)), village ? color : 0x9c968a));
+      if (isOpen) for (const k of [0, 1]) shopFront(flank(side, from + ((k + 0.5) * (end - from)) / 2), 0, 0, (end - from) / 2);
     }
-
-    // Balconies, cooling units and washing give the fronts some depth
-    for (let floor = 0; floor < Math.min(floors, 9); floor++) {
-      const y = SHOP + floor * FLOOR;
-      if (style === "old") props.push(paint(face(new THREE.BoxGeometry(w - 0.2, 0.16, 0.5).translate(0, y + 0.1, 0), lot, 0, -JUT + 0.2), 0x7d766b));
-      for (let bay = 0; bay < Math.round(w / BAY); bay++) {
-        const along = ((bay + 0.5) / Math.round(w / BAY) - 0.5) * w;
-        const roll = random();
-        if (roll < 0.34) props.push(paint(face(new THREE.BoxGeometry(0.85, 0.55, 0.5).translate(0.7, y + 0.75, 0), lot, along, -JUT + 0.25), 0xb9b8b0));
-        else if (roll < 0.44) {
-          props.push(paint(face(new THREE.BoxGeometry(2, 0.05, 0.05).translate(0, y + 2.1, 0), lot, along, -JUT + 1.1), 0x8a7a5a));
-          for (const shift of [-0.7, -0.1, 0.5]) props.push(paint(face(new THREE.BoxGeometry(0.45, 0.7, 0.03).translate(shift, y + 1.75, 0), lot, along, -JUT + 1.1), pick(WASHING)));
-        }
-      }
-    }
-    const [rx, rz] = at(-JUT - 5);
-    props.push(box(2.6, 2.4, 2.6, rx, SHOP + h + 1.2, rz, 0x6f6a62));
-
+    // Lamps under the overhang light the pavement
+    if (!village) for (const k of [-0.3, 0.3]) lit.push(paint(face(new THREE.BoxGeometry(1.2, 0.05, 0.1).translate(0, SHOP - 0.09, 0), lot, k * w, -JUT - 1), new THREE.Color(0.8, 0.86, 0.8)));
     if (plain || village) return;
     const edge = w / 2 - 0.8;
     if (random() < 0.75) wideSign(lot, between(-edge * 0.5, edge * 0.5), between(7.6, 11), between(5, 8));
@@ -208,38 +291,63 @@ export function buildCity(scene: THREE.Scene, place: Place) {
   }
 
   // Ground
-  const asphalt = city({ map: grainTexture("#3b3c40", ["#303135", "#46474b", "#38393d", "#4c4d52"], 9000, 1.6), roughness: 0.5 }, { wet: 1 });
+  const asphalt = city({ map: scan("asphalt", "#3a3b3d"), normalMap: bumps("asphalt"), roughnessMap: bumps("asphalt"), roughness: 1.05 }, { wet: 1, aged: 0.55, packed: "scan" });
   const road = new THREE.Mesh(merge(place.surface.map((s) => {
     const g = new THREE.PlaneGeometry(s.maxX - s.minX + 1, s.maxZ - s.minZ + 1).rotateX(-Math.PI / 2).translate((s.minX + s.maxX) / 2, 0, (s.minZ + s.maxZ) / 2);
     const { uv, position } = g.attributes;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / 12, position.getZ(i) / 12);
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / 4.6, position.getZ(i) / 4.6);
     return g;
   })), asphalt);
-  const paving = city({
-    vertexColors: true, roughness: 0.6,
-    map: grainTexture("#8d877e", ["#827c73", "#98928a", "#878178"], 5000, 2, (ctx) => {
-      ctx.fillStyle = "rgba(40,36,32,0.4)";
-      for (let i = 0; i < 512; i += 64) {
-        ctx.fillRect(i, 0, 2, 512);
-        ctx.fillRect(0, i, 512, 2);
-      }
-    }),
-  }, { wet: 0.55 });
-  const slab = (minX: number, maxX: number, minZ: number, maxZ: number) => {
-    const g = new THREE.BoxGeometry(maxX - minX, 0.16, maxZ - minZ).translate((minX + maxX) / 2, 0.08, (minZ + maxZ) / 2);
-    const { uv, position } = g.attributes;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, position.getX(i) / 5, position.getZ(i) / 5);
-    return paint(g, 0xffffff, true);
-  };
+  const paving = city({ map: scan("paving", "#8b8883"), normalMap: bumps("paving"), roughnessMap: bumps("paving"), roughness: 1, vertexColors: true }, { wet: 0.6, aged: 0.5, packed: "scan" });
+  const slab = (minX: number, maxX: number, minZ: number, maxZ: number) => cover(new THREE.BoxGeometry(maxX - minX, 0.16, maxZ - minZ).translate((minX + maxX) / 2, 0.08, (minZ + maxZ) / 2), 0xffffff, 3);
   const pavements = blocks.map((b) => slab(b.minX, b.maxX, b.minZ, b.maxZ));
   if (!kowloon) pavements.push(slab(-116, 116, -32, -HALF), slab(-116, -91.5, -HALF, 139.5), slab(91.5, 116, -HALF, 139.5), slab(-116, 116, 139.5, 164));
   else pavements.push(slab(EDGE.minX - 30, EDGE.maxX + 30, EDGE.minZ - 24, EDGE.minZ), slab(EDGE.minX - 24, EDGE.minX, EDGE.minZ, EDGE.maxZ), slab(EDGE.maxX, EDGE.maxX + 24, EDGE.minZ, EDGE.maxZ), slab(EDGE.minX - 24, EDGE.maxX + 24, EDGE.maxZ, EDGE.maxZ + 9));
   root.add(road, new THREE.Mesh(merge(pavements), paving));
 
+  /** One square of the picture of things set into the ground, lying flat. */
+  const fitting = (n: number, w: number, d: number, x: number, z: number, y = 0.012, turn = 0) => details.push(crop(new THREE.PlaneGeometry(w, d), n / 4 + 0.001, 0, 0.248, 1).rotateX(-Math.PI / 2).rotateY(turn).translate(x, y, z));
+  /** Kerbstones, with dirt gathered in the gutter below them. */
+  const kerbstones = (x0: number, z0: number, x1: number, z1: number) => {
+    const long = Math.hypot(x1 - x0, z1 - z0), alongX = z0 === z1;
+    concrete.push(cover(new THREE.BoxGeometry(alongX ? long : 0.2, 0.18, alongX ? 0.2 : long).translate((x0 + x1) / 2, 0.092, (z0 + z1) / 2), 0xb4afa3, 2.5));
+    shadows.push(shadow(alongX ? long : 1.5, alongX ? 1.5 : long, (x0 + x1) / 2, (z0 + z1) / 2, 0.008));
+  };
+  const railing = (x: number, z: number, length: number, alongX: boolean) => {
+    const at = (along: number) => [x + (alongX ? along : 0), z + (alongX ? 0 : along)] as const;
+    const steel = 0x8d9694;
+    for (const y of [0.32, 1.1]) props.push(box(alongX ? length : 0.05, 0.05, alongX ? 0.05 : length, x, y + 0.12, z, steel));
+    for (let along = -length / 2; along <= length / 2 + 0.01; along += length / 3) props.push(tube(0.038, 1.2, at(along)[0], 0.75, at(along)[1], steel, 8));
+    for (let along = -length / 2 + 0.17; along < length / 2; along += 0.17) props.push(box(0.018, 0.78, 0.018, at(along)[0], 0.83, at(along)[1], steel));
+  };
+  for (const b of blocks) {
+    kerbstones(b.minX, b.minZ + 0.08, b.maxX, b.minZ + 0.08);
+    kerbstones(b.minX, b.maxZ - 0.08, b.maxX, b.maxZ - 0.08);
+    kerbstones(b.minX + 0.08, b.minZ, b.minX + 0.08, b.maxZ);
+    kerbstones(b.maxX - 0.08, b.minZ, b.maxX - 0.08, b.maxZ);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = sx > 0 ? b.maxX : b.minX, z = sz > 0 ? b.maxZ : b.minZ;
+      railing(x - sx * 5.6, z - sz * 0.42, 4.6, true);
+      railing(x - sx * 0.42, z - sz * 5.6, 4.6, false);
+      fitting(2, 1.6, 0.8, x - sx * 2, z - sz * 0.62, 0.166);
+      fitting(2, 0.8, 1.6, x - sx * 0.62, z - sz * 2, 0.166);
+      // An orange litter bin
+      const [bx, bz] = [x - sx * 9.2, z - sz * 0.75];
+      props.push(tube(0.24, 0.72, bx, 0.52, bz, 0xb8571c, 16, 0.27), ball(0.27, bx, 0.9, bz, 0xb8571c, 8), box(0.3, 0.12, 0.56, bx, 0.92, bz, 0x15110e));
+      shadows.push(shadow(1, 1, bx, bz, 0.18));
+    }
+  }
+  if (kowloon) {
+    kerbstones(EDGE.minX, EDGE.minZ - 0.08, EDGE.maxX, EDGE.minZ - 0.08);
+    kerbstones(EDGE.minX, EDGE.maxZ + 0.08, EDGE.maxX, EDGE.maxZ + 0.08);
+    kerbstones(EDGE.minX - 0.08, EDGE.minZ, EDGE.minX - 0.08, EDGE.maxZ);
+    kerbstones(EDGE.maxX + 0.08, EDGE.minZ, EDGE.maxX + 0.08, EDGE.maxZ);
+  }
   // Road markings
   const marks: THREE.BufferGeometry[] = [];
-  const mark = (w: number, d: number, x: number, z: number, color = 0xc9c7bf) => marks.push(paint(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.015, z), color));
+  const mark = (w: number, d: number, x: number, z: number, color = 0xd4d2c9) => marks.push(paint(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.015, z), color));
   const texts: THREE.BufferGeometry[] = [];
+  const looks: THREE.BufferGeometry[] = [];
   const boxes: THREE.BufferGeometry[] = [];
   const posts: { x: number; z: number; i: number; j: number; dir: number }[] = [];
   xs.forEach((x, i) => zs.forEach((z, j) => {
@@ -252,7 +360,16 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     const at = (along: number, out: number) => [xs[road.i] + d.x * along + side.x * out, zs[road.j] + d.z * along + side.z * out] as const;
     /** A line with a length along the road and a width across it. */
     const line = (length: number, width: number, along: number, out: number, color?: number) => mark(d.x ? length : width, d.x ? width : length, ...at(along, out), color);
-    for (const out of [-0.14, 0.14]) line(to - from, 0.1, (from + to) / 2, out, 0xb8902a);
+    for (const out of [-0.13, 0.13]) line(to - from, 0.12, (from + to) / 2, out);
+    for (let along = from + between(2, 9); along < to; along += between(14, 30)) {
+      const [x, z] = at(along, pick([-4.6, -2.1, 2.1, 4.6]) + between(-0.3, 0.3));
+      if (random() < 0.45) fitting(0, 0.76, 0.76, x, z, 0.014, random() * 6);
+      else { const [a, b] = [between(1.6, 5.5), between(0.8, 2)]; fitting(3, d.x ? a : b, d.x ? b : a, x, z, 0.01); }
+    }
+    for (let along = from + 6; along < to; along += 17) for (const out of [-1, 1]) {
+      const [x, z] = at(along, out * (HALF - 0.36));
+      fitting(1, 0.62, 0.62, x, z, 0.014, d.x ? 0 : Math.PI / 2);
+    }
     for (let along = from + 2; along < to; along += place.isFastRoad(road) ? 9 : 5) for (const out of [-3.9, 3.9]) line(2, 0.11, along, out);
     // Each end has a stop line, a pair of signals and a warning, for the traffic arriving there
     ends.forEach(([i, j], end) => {
@@ -262,33 +379,55 @@ export function buildCity(scene: THREE.Scene, place: Place) {
       const [x, z] = at(along + out * 1.2, out * (HALF + 0.6));
       const dir = end ? road.dir : road.dir + 2;
       posts.push({ x, z, i, j, dir });
+      for (const kerb of [-1, 1]) {
+        const [lx, lz] = at(along + out * 1.38, kerb * (HALF - 1.1));
+        looks.push(new THREE.PlaneGeometry(1.7, 0.85).rotateX(-Math.PI / 2).rotateY(Math.atan2(side.x * -kerb, side.z * -kerb) + Math.PI).translate(lx, 0.016, lz));
+      }
       const [tx, tz] = at(along - out * 12, out * 2.1);
       texts.push(new THREE.PlaneGeometry(2.4, 4.8).rotateX(-Math.PI / 2).rotateY(headingOf(dir) + Math.PI).translate(tx, 0.018, tz));
     });
-  }  root.add(
-    new THREE.Mesh(merge(marks), city({ vertexColors: true, roughness: 0.5 }, { wet: 0.4 })),
-    new THREE.Mesh(merge(texts), city({ map: roadText("慢", "SLOW"), alphaTest: 0.5, roughness: 0.5 }, { wet: 0.4 })),
-    new THREE.Mesh(merge(boxes), city({ map: yellowBox(), alphaTest: 0.4, roughness: 0.5 }, { wet: 0.4 })),
+  }
+  root.add(
+    new THREE.Mesh(merge(marks), city({ vertexColors: true, roughness: 0.7 }, { wet: 0.32, worn: 0.21 })),
+    new THREE.Mesh(merge(texts), city({ map: roadText("慢", "SLOW"), alphaTest: 0.5, roughness: 0.7 }, { wet: 0.32, worn: 0.24 })),
+    new THREE.Mesh(merge(looks), city({ map: lookText(), alphaTest: 0.5, roughness: 0.7 }, { wet: 0.5, worn: 0.26 })),
+    new THREE.Mesh(merge(boxes), city({ map: yellowBox(), alphaTest: 0.4, roughness: 0.7 }, { wet: 0.5, worn: 0.32 })),
+    new THREE.Mesh(merge(details), city({ map: fittings(), alphaTest: 0.5, roughness: 0.95 }, { wet: 0.7 })),
   );
-
   // Traffic lights
-  const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshBasicMaterial(), posts.length * 2);
+  const lamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.12, 12, 8), new THREE.MeshBasicMaterial(), posts.length * 2);
   lamps.frustumCulled = false;
   const seat = new THREE.Matrix4();
   posts.forEach(({ x, z, dir }, n) => {
     const heading = (dir * Math.PI) / 2;
     const fx = Math.sin(heading), fz = Math.cos(heading);
-    props.push(tube(0.07, 3.6, x, 1.8, z, 0xd8d4c4), box(0.42, 1.15, 0.42, x, 3.7, z, 0x16181a));
-    [4, 3.4].forEach((y, k) => lamps.setMatrixAt(n * 2 + k, seat.makeTranslation(x - fx * 0.2, y, z - fz * 0.2)));
+    const turned = (g: THREE.BufferGeometry, color: number) => props.push(paint(g.rotateY(heading + Math.PI).translate(x, 0, z), color));
+    turned(new THREE.CylinderGeometry(0.055, 0.055, 3.4, 10).translate(0, 1.75, -0.1), 0x9aa09e);
+    turned(new THREE.BoxGeometry(0.5, 1.14, 0.03).translate(0, 3, 0), 0xc9c9c4);
+    turned(new THREE.BoxGeometry(0.52, 1.16, 0.02).translate(0, 3, -0.02), 0x1c1e1f);
+    turned(new THREE.BoxGeometry(0.46, 1.1, 0.04).translate(0, 3, 0.004), 0x0d0e0f);
+    turned(new THREE.BoxGeometry(0.3, 0.92, 0.17).translate(0, 3, 0.09), 0x141516);
+    // A yellow box with a button for people crossing
+    turned(new THREE.BoxGeometry(0.13, 0.24, 0.12).translate(0, 1.2, 0), 0xb8902c);
+    for (const y of [3.3, 3, 2.7]) turned(new THREE.CylinderGeometry(0.125, 0.125, 0.2, 14, 1, true, Math.PI / 2, Math.PI).rotateX(Math.PI / 2).translate(0, y, 0.25), 0x101112);
+    turned(new THREE.SphereGeometry(0.1, 10, 7).translate(0, 3, 0.15), 0x241a08);
+    shadows.push(shadow(0.7, 0.7, x, z, 0.18));
+    [3.3, 2.7].forEach((y, k) => lamps.setMatrixAt(n * 2 + k, seat.makeTranslation(x - fx * 0.15, y, z - fz * 0.15)));
   });
   const shown = new Int8Array(posts.length).fill(-1);
-  const colors = { red: new THREE.Color(5, 0.35, 0.2), green: new THREE.Color(0.2, 3.4, 1.5), off: new THREE.Color(0.05, 0.05, 0.05) };
-  root.add(lamps);
+  const colors = { red: new THREE.Color(6, 0.42, 0.24), green: new THREE.Color(0.3, 5, 2.2), off: new THREE.Color(0.05, 0.05, 0.05) };
+  // A soft glow in front of whichever is lit, so signals stand out from the shops behind them
+  const halo = new THREE.Points(new THREE.BufferGeometry(), shine(new THREE.PointsMaterial({ map: mats.glow, size: 1.5, vertexColors: true })));
+  const [haloAt, haloTint] = [0, 1].map(() => new THREE.BufferAttribute(new Float32Array(posts.length * 3), 3));
+  halo.geometry.setAttribute("position", haloAt).setAttribute("color", haloTint);
+  halo.frustumCulled = false;
+  root.add(lamps, halo);
 
   // Street lamps
   const lampAt = (x: number, z: number, nx: number, nz: number) => {
-    props.push(tube(0.09, 8, x, 4, z, 0x6c7274, 7, 0.06), box(Math.abs(nx) * 2.2 + 0.08, 0.08, Math.abs(nz) * 2.2 + 0.08, x + nx, 8, z + nz, 0x6c7274));
-    lit.push(box(0.35 + Math.abs(nx) * 0.5, 0.09, 0.35 + Math.abs(nz) * 0.5, x + nx * 2, 7.92, z + nz * 2, new THREE.Color(1.5, 1.05, 0.55)));
+    shadows.push(shadow(0.9, 0.9, x, z, 0.18));
+    props.push(tube(0.1, 8, x, 4, z, 0x7d8482, 10, 0.055), tube(0.15, 0.9, x, 0.6, z, 0x747b79, 10, 0.13), box(Math.abs(nx) * 2.2 + 0.08, 0.08, Math.abs(nz) * 2.2 + 0.08, x + nx, 8, z + nz, 0x6c7274));
+    lit.push(box(0.35 + Math.abs(nx) * 0.5, 0.09, 0.35 + Math.abs(nz) * 0.5, x + nx * 2, 7.92, z + nz * 2, new THREE.Color(2.6, 1.75, 0.85)));
     lights.add(x + nx * 2.4, z + nz * 2.4, 14, "#ffa850", 0.24);
   };
   for (const b of blocks) {
@@ -302,28 +441,30 @@ export function buildCity(scene: THREE.Scene, place: Place) {
   }
 
   if (kowloon) buildHarbour();
-  else buildHills(root, place, props, lit);
+  else buildHills(root, place, { props, lit, concrete, shadows });
 
-  const landmarks = buildLandmarks(root, place, props, lit);
+  const landmarks = buildLandmarks(root, place, { props, lit, rooms, shadows });
 
-  for (const [i, style] of STYLES.entries()) {
-    const { map, glow, rough } = facadeTextures(style, 40 + i);
-    const material = city({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.6, roughnessMap: rough, metalnessMap: rough, roughness: 1, metalness: 1, vertexColors: true });
-    root.add(new THREE.Mesh(merge(walls[style]), material));
+  for (const style of STYLES) {
+    const facing = scan(`walls-${style}-facing`, "rgb(128,128,255)", { color: false });
+    const material = city({
+      map: scan(`walls-${style}`, "#c9c6be"), normalMap: facing, roughnessMap: facing, emissiveMap: scan(`walls-${style}-glow`, "#000"), emissive: 0xffffff, emissiveIntensity: 0.6, vertexColors: true,
+    }, { aged: 0.3, packed: "front" });
+    root.add(...spread(walls[style], material));
   }
-  const { map, glow } = hkShops();
+  const inside = scan("shops", "#8a7c66"), { map, glow } = shopNames();
   const neon = new THREE.MeshBasicMaterial({ map: signAtlas(), vertexColors: true });
-  neon.color.setScalar(1.35);
   root.add(
-    new THREE.Mesh(merge(shopFronts), city({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.5, vertexColors: true })),
-    new THREE.Mesh(merge(signs), neon), new THREE.Mesh(merge(props), mats.props), new THREE.Mesh(merge(lit), mats.lit),
+    ...spread(rooms, new THREE.MeshBasicMaterial({ map: inside, vertexColors: true })),
+    new THREE.Mesh(merge(names), city({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.62, vertexColors: true, roughness: 0.45 })),
+    new THREE.Mesh(merge(signs), neon), ...spread(props, mats.fixed), ...spread(concrete, mats.concrete), new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(shadows), mats.shadow),
   );
+  if (shutters.length) root.add(new THREE.Mesh(merge(shutters), city({ map: inside, emissiveMap: inside, emissive: 0xffffff, emissiveIntensity: 0.05, vertexColors: true, roughness: 0.6 }, { aged: 0.3 })));
   lights.texture.needsUpdate = true;
 
   function buildHarbour() {
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(1000, 300).rotateX(-Math.PI / 2).translate(0, -1.4, EDGE.maxZ + 157), city({ color: 0x0b1626, roughness: 0.12, metalness: 0.2 }, { wet: 1.4 }));
-    const far = new THREE.Mesh(new THREE.PlaneGeometry(760, 150), new THREE.MeshBasicMaterial({ map: skyline(), alphaTest: 0.5, fog: false }));
-    (far.material as THREE.MeshBasicMaterial).color.setScalar(1.25);
+    const water = new THREE.Mesh(cover(new THREE.PlaneGeometry(1000, 300).rotateX(-Math.PI / 2).translate(0, -1.4, EDGE.maxZ + 157), 0x0e1a22, 11), waves());
+    const far = new THREE.Mesh(new THREE.PlaneGeometry(760, 150), distant(new THREE.MeshBasicMaterial({ map: skyline(), alphaTest: 0.5 })));
     far.position.set(0, 72, EDGE.maxZ + 290);
     far.rotation.y = Math.PI;
     root.add(water, far);
@@ -345,11 +486,15 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     dispose() {
       root.removeFromParent();
       root.traverse((object) => {
+        if (object instanceof THREE.Points) {
+          object.geometry.dispose();
+          object.material.dispose();
+        }
         if (!(object instanceof THREE.Mesh)) return;
         object.geometry.dispose();
         const material = object.material as THREE.MeshStandardMaterial;
         if (isShared(material)) return;
-        for (const map of [material.map, material.emissiveMap, material.roughnessMap]) map?.dispose();
+        for (const map of [material.map, material.emissiveMap]) if (!map?.userData.scan) map?.dispose();
         material.dispose();
       });
     },
@@ -361,9 +506,12 @@ export function buildCity(scene: THREE.Scene, place: Place) {
         shown[n] = green;
         lamps.setColorAt(n * 2, green ? colors.off : colors.red);
         lamps.setColorAt(n * 2 + 1, green ? colors.green : colors.off);
+        const { x, z } = posts[n], heading = (dir * Math.PI) / 2, tint = green ? colors.green : colors.red;
+        haloAt.setXYZ(n, x - Math.sin(heading) * 0.4, green ? 2.7 : 3.3, z - Math.cos(heading) * 0.4);
+        haloTint.setXYZ(n, tint.r * 0.13, tint.g * 0.13, tint.b * 0.13);
         changed = true;
       });
-      if (changed && lamps.instanceColor) lamps.instanceColor.needsUpdate = true;
+      if (changed && lamps.instanceColor) lamps.instanceColor.needsUpdate = haloAt.needsUpdate = haloTint.needsUpdate = true;
     },
   };
 }
