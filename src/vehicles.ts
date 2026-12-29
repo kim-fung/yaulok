@@ -119,6 +119,14 @@ export class Cars {
     }
   }
 
+  dispose() {
+    for (const { meshes } of this.sets.values()) for (const mesh of meshes) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+  }
+
   update(cars: Car[], time: number) {
     const { seat } = this;
     const next = new Map<CarKind, number>();
@@ -148,6 +156,9 @@ export class Minibus {
   private body = new THREE.Group();
   private riders: THREE.Group[] = [];
   private brake = new THREE.MeshBasicMaterial();
+  /** The body as built, with which parts take the roof colour (1) and the body colour (2). */
+  private shell!: { colors: THREE.BufferAttribute; parts: Uint8Array };
+  private boards: THREE.MeshBasicMaterial[] = [];
   private door: THREE.Mesh;
   private open = 0;
   private lean = 0;
@@ -176,7 +187,11 @@ export class Minibus {
       box(0.03, 0.9, 6, 1, 1.9, -0.1, 0xffffff), box(0.03, 0.9, 6, -1, 1.9, -0.1, 0xffffff),
     ]);
     const cabin = city({ vertexColors: true, emissive: 0x9ab8a8, emissiveIntensity: 0.3 });
-    this.body.add(new THREE.Mesh(merge(solid), mats.shiny), new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(seats), cabin), new THREE.Mesh(merge(minibusTail()), this.brake));
+    const body = merge(solid);
+    const colors = body.attributes.color as THREE.BufferAttribute;
+    const [roof, cream] = [RED, CREAM].map((color) => new THREE.Color(color).toArray(new Float32Array(3)));
+    this.shell = { colors, parts: Uint8Array.from({ length: colors.count }, (_, i) => (Math.abs(colors.getX(i) - roof[0]) + Math.abs(colors.getY(i) - roof[1]) < 1e-4 ? 1 : Math.abs(colors.getX(i) - cream[0]) + Math.abs(colors.getY(i) - cream[1]) < 1e-4 ? 2 : 0)) };
+    this.body.add(new THREE.Mesh(body, mats.shiny), new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(seats), cabin), new THREE.Mesh(merge(minibusTail()), this.brake));
     const window = new THREE.Mesh(panes, glass);
     this.body.add(window);
 
@@ -186,6 +201,7 @@ export class Minibus {
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
       mesh.position.set(x, y, z);
       mesh.rotation.y = turn;
+      this.boards.push(material);
       this.body.add(mesh);
     };
     board("通宵", "$落", 1.45, 0.36, 0, 2.52, 3.27, 0);
@@ -221,6 +237,21 @@ export class Minibus {
     this.root.add(this.body, this.headlight, this.headlight.target);
     this.root.add(new THREE.Mesh(poolShape().translate(0, 0, 1.6), mats.pool));
     scene.add(this.root);
+  }
+
+  /** Puts on a coat of paint and a destination board. */
+  dress([roof, cream]: [string, string], [zh, sub]: [string, string]) {
+    const { colors, parts } = this.shell;
+    const [a, b] = [new THREE.Color(roof), new THREE.Color(cream)];
+    parts.forEach((part, i) => {
+      const color = part === 1 ? a : b;
+      if (part) colors.setXYZ(i, color.r, color.g, color.b);
+    });
+    colors.needsUpdate = true;
+    for (const material of this.boards.slice(0, 2)) {
+      material.map?.dispose();
+      material.map = minibusBoard(zh, sub);
+    }
   }
 
   /** Where people get on and off, in the world. */

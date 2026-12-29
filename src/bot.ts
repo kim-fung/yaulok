@@ -1,10 +1,10 @@
-import { DIRS, clamp, isStreet, kerb, leftOf, roadBeside, stops, streetX, streetZ, wrap, COLS, ROWS, type Spot } from "./plan.ts";
+import { DIRS, clamp, leftOf, wrap, type Spot } from "./plan.ts";
 import { SEATS, type Input, type Sim } from "./sim.ts";
 import { CARS, greenAt } from "./traffic.ts";
 
 interface Waypoint { x: number; z: number; /** Fastest speed to arrive at. */ pace: number; light?: [i: number, j: number, dir: number]; dir: number }
 
-export interface Style { pace: number; corner: number; lights: boolean }
+export interface Style { pace: number; corner: number; lights: boolean; /** Puts regulars before everyone else. */ friendly?: boolean }
 export const STEADY: Style = { pace: 13, corner: 7.5, lights: true };
 
 /** Drives the bus by itself, for the title screen and for testing the difficulty. */
@@ -49,22 +49,22 @@ export class Driver {
     if (last ? past && distance > 7 : distance < 4 || (past && distance < 16)) this.route.shift();
     if (last && !this.route.length) this.target = undefined;
 
-    let pace = this.style.pace;
+    let pace = this.style.pace * (sim.place.isFast(bus.x, bus.z) ? 1.6 : 1);
     let total = distance;
     let from: Waypoint = next;
     for (const point of this.route) {
       if (point !== next) total += Math.hypot(point.x - from.x, point.z - from.z);
       from = point;
       pace = Math.min(pace, Math.sqrt(point.pace ** 2 + 2 * 7 * Math.max(0, total - 1)));
-      if (this.style.lights && point.light && !greenAt(...point.light, sim.time)) {
+      if (this.style.lights && point.light && !greenAt(sim.place, ...point.light, sim.time)) {
         const room = total - 2;
         if (room > 0 && room > sim.speed ** 2 / 34 - 2) pace = Math.min(pace, Math.sqrt(2 * 6 * room));
       }
-      if (total > 60) break;
+      if (total > 90) break;
     }
     if (last && distance < 5) pace = 0;
     pace = Math.min(pace, this.clear(sim));
-    if (sim.riders.some((r) => r.left !== undefined) && kerb(bus.x, bus.z).distance < 4.4) pace = 0;
+    if (sim.riders.some((r) => r.left !== undefined) && sim.place.kerb(bus.x, bus.z).distance < 4.4) pace = 0;
     const steer = clamp(wrap(Math.atan2(dx, dz) - bus.heading) * 2.4, -1, 1);
     if (Math.abs(steer) > 0.9) pace = Math.min(pace, 6);
 
@@ -88,30 +88,33 @@ export class Driver {
       const score = (value * (spot === this.target ? 1.6 : 1)) / (away + 45);
       if (score > top) [best, top] = [spot, score];
     };
-    sim.wanted().forEach((count, i) => count && consider(stops[i], count * 26));
+    const friend = sim.riders.find((r) => r.regular)?.dest;
+    sim.wanted().forEach((count, i) => count && consider(sim.place.stops[i], count * 26 + (this.style.friendly && friend === i ? 200 : 0)));
     const seats = SEATS - sim.riders.length;
-    if (seats) for (const { spot, people, patience } of sim.groups) {
+    if (seats) for (const { spot, people, patience, regular } of sim.groups) {
       const away = Math.abs(spot.x - bus.x) + Math.abs(spot.z - bus.z);
-      if (patience * 9 > away) consider(spot, Math.min(seats, people.length) * 15);
+      if (patience * 9 > away) consider(spot, Math.min(seats, people.length) * 15 + (this.style.friendly && regular ? 200 : 0));
     }
     return best;
   }
 
   private plan(sim: Sim, spot: Spot) {
-    const { bus } = sim;
+    const { bus, place: { xs, zs, link } } = sim;
     const dir = ((Math.round(bus.heading / (Math.PI / 2)) % 4) + 4) % 4;
     const d = DIRS[dir];
     // The next junction ahead, counting the one we are in until we are past its middle
-    const nextAlong = (value: number, step: number, street: (n: number) => number, count: number) => {
-      for (let n = step > 0 ? 0 : count - 1; n >= 0 && n < count; n += step) if ((street(n) - value) * step > -2) return n;
-      return step > 0 ? count - 1 : 0;
+    const nextAlong = (value: number, step: number, streets: number[], joined: (n: number) => boolean) => {
+      for (let n = step > 0 ? 0 : streets.length - 1; n >= 0 && n < streets.length; n += step) if ((streets[n] - value) * step > -2 && joined(n)) return n;
+      return step > 0 ? streets.length - 1 : 0;
     };
-    const near = (value: number, street: (n: number) => number, count: number) =>
-      Array.from({ length: count }, (_, n) => n).reduce((a, n) => (Math.abs(street(n) - value) < Math.abs(street(a) - value) ? n : a), 0);
-    const i = d.x ? nextAlong(bus.x, d.x, streetX, COLS) : near(bus.x, streetX, COLS);
-    const j = d.z ? nextAlong(bus.z, d.z, streetZ, ROWS) : near(bus.z, streetZ, ROWS);
+    const near = (value: number, streets: number[]) => streets.reduce((a, street, n) => (Math.abs(street - value) < Math.abs(streets[a] - value) ? n : a), 0);
+    // Not every street reaches every junction, so the one ahead must join onto ours
+    const across = near(d.x ? bus.z : bus.x, d.x ? zs : xs);
+    const joins = (n: number) => [0, 1, 2, 3].some((way) => (d.x ? link(n, across, way) : link(across, n, way)));
+    const i = d.x ? nextAlong(bus.x, d.x, xs, joins) : across;
+    const j = d.z ? nextAlong(bus.z, d.z, zs, joins) : across;
 
-    const road = roadBeside(spot);
+    const { road } = spot;
     const goal = { i: road.i + DIRS[road.dir].x, j: road.j + DIRS[road.dir].z, dir: road.dir };
     const end: Waypoint = { x: spot.x + spot.nx * 1.7, z: spot.z + spot.nz * 1.7, pace: 0, dir: road.dir };
     const ahead = (end.x - bus.x) * d.x + (end.z - bus.z) * d.z;
@@ -129,7 +132,7 @@ export class Driver {
         const next = (at.dir + turn) % 4;
         const state: State = { i: at.i + DIRS[next].x, j: at.j + DIRS[next].z, dir: next, from: at };
         const key = `${state.i},${state.j},${next}`;
-        if (!isStreet(state.i, state.j) || seen.has(key)) continue;
+        if (!link(at.i, at.j, next) || seen.has(key)) continue;
         seen.add(key);
         if (state.i === goal.i && state.j === goal.j && next === goal.dir) {
           found = state;
@@ -145,8 +148,8 @@ export class Driver {
       const after = states[n + 1];
       if (!after) return;
       const point = (way: number, along: number, pace: number, light = false): Waypoint => ({
-        x: streetX(state.i) + DIRS[way].x * along + leftOf(way).x * 5,
-        z: streetZ(state.j) + DIRS[way].z * along + leftOf(way).z * 5,
+        x: xs[state.i] + DIRS[way].x * along + leftOf(way).x * 5,
+        z: zs[state.j] + DIRS[way].z * along + leftOf(way).z * 5,
         pace, dir: way, light: light ? [state.i, state.j, way] : undefined,
       });
       const pace = after.dir === state.dir ? Infinity : this.style.corner;

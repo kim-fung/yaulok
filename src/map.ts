@@ -1,10 +1,8 @@
-import { COLS, EDGE, LANDMARKS, ROWS, stops, streetX, streetZ } from "./plan.ts";
+import { DIRS } from "./plan.ts";
 import type { Sim } from "./sim.ts";
 import { HK_FONT } from "./textures.ts";
 
 const MARGIN = 16;
-const WIDTH = EDGE.maxX - EDGE.minX + MARGIN * 2;
-const HEIGHT = EDGE.maxZ - EDGE.minZ + MARGIN * 2;
 
 /** The street map, with north at the top. */
 export class StreetMap {
@@ -14,11 +12,17 @@ export class StreetMap {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
-    canvas.style.aspectRatio = `${WIDTH} / ${HEIGHT}`;
   }
 
   draw(sim: Sim, time: number) {
     const { canvas, ctx } = this;
+    const { edge: EDGE, landmarks, stops, roads, xs, zs, tunnel, id } = sim.place;
+    const WIDTH = EDGE.maxX - EDGE.minX + MARGIN * 2, HEIGHT = EDGE.maxZ - EDGE.minZ + MARGIN * 2;
+    if (canvas.dataset.place !== id) {
+      canvas.dataset.place = id;
+      canvas.width = 0;
+      canvas.style.aspectRatio = `${WIDTH} / ${HEIGHT}`;
+    }
     const width = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2));
     if (!width) return;
     if (canvas.width !== width) {
@@ -32,33 +36,50 @@ export class StreetMap {
     ctx.fillStyle = "#191524";
     ctx.fillRect(EDGE.minX - MARGIN, EDGE.minZ - MARGIN, WIDTH, HEIGHT);
     ctx.fillStyle = "#17344e";
-    ctx.fillRect(EDGE.minX - MARGIN, EDGE.maxZ + 4, WIDTH, MARGIN);
+    if (id === "kowloon") ctx.fillRect(EDGE.minX - MARGIN, EDGE.maxZ + 4, WIDTH, MARGIN);
+    else {
+      ctx.beginPath();
+      ctx.ellipse(205, -262, 150, 118, 0, 0, 7);
+      ctx.fill();
+    }
     ctx.strokeStyle = "#57506b";
-    ctx.lineWidth = 13;
+    ctx.lineWidth = Math.max(13, 7 * unit);
     ctx.lineCap = "square";
     ctx.beginPath();
-    for (let i = 0; i < COLS; i++) {
-      ctx.moveTo(streetX(i), streetZ(0));
-      ctx.lineTo(streetX(i), streetZ(ROWS - 1));
-    }
-    for (let j = 0; j < ROWS; j++) {
-      ctx.moveTo(streetX(0), streetZ(j));
-      ctx.lineTo(streetX(COLS - 1), streetZ(j));
+    for (const { i, j, dir } of roads) {
+      ctx.moveTo(xs[i], zs[j]);
+      ctx.lineTo(xs[i + DIRS[dir].x], zs[j + DIRS[dir].z]);
     }
     ctx.stroke();
+    if (tunnel) {
+      ctx.strokeStyle = "#191524";
+      ctx.lineWidth = 4 * unit;
+      ctx.setLineDash([6 * unit, 7 * unit]);
+      ctx.beginPath();
+      ctx.moveTo(tunnel.x, tunnel.from);
+      ctx.lineTo(tunnel.x, tunnel.to);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    for (const { spot, dest, people } of sim.groups) {
+    for (const { spot, dest, people, regular } of sim.groups) {
       if (!people.length) continue;
-      ctx.fillStyle = dest === undefined ? "#ffffff" : LANDMARKS[dest].color;
+      ctx.fillStyle = dest === undefined ? "#ffffff" : landmarks[dest].color;
       ctx.beginPath();
       ctx.arc(spot.x + spot.nx * 3, spot.z + spot.nz * 3, (2.6 + people.length * 0.55) * unit, 0, 7);
       ctx.fill();
+      if (!regular) continue;
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2.5 * unit;
+      ctx.beginPath();
+      ctx.arc(spot.x + spot.nx * 3, spot.z + spot.nz * 3, (7 + Math.sin(time * 5) * 1.5) * unit, 0, 7);
+      ctx.stroke();
     }
     const wanted = sim.wanted();
-    LANDMARKS.forEach(({ mark, color }, i) => {
-      const x = stops[i].x - stops[i].nx * 10, z = stops[i].z - stops[i].nz * (i === 7 ? -8 : 10);
+    landmarks.forEach(({ mark, color }, i) => {
+      const x = stops[i].x - stops[i].nx * 10, z = stops[i].z - stops[i].nz * (mark === "船" ? -8 : 10);
       const size = (wanted[i] ? 16 : 13) * unit;
       ctx.fillStyle = wanted[i] ? color : "#2b2538";
       ctx.strokeStyle = color;

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { city, paint } from "./materials.ts";
-import { PAVEMENT, blocks, seeded } from "./plan.ts";
+import { PAVEMENT, seeded, type Place } from "./plan.ts";
 import type { Group } from "./sim.ts";
 
 const MOST = 260;
@@ -42,6 +42,11 @@ export class People {
       scene.add(mesh);
       return [name, mesh];
     })) as unknown as typeof this.meshes;
+  }
+
+  /** Fills the pavements of a place. */
+  populate({ blocks }: Place) {
+    this.strollers = [];
     const random = seeded(5);
     for (const b of blocks) {
       for (let i = 0; i < 9; i++) {

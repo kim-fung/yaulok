@@ -1,21 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Driver, STEADY, type Style } from "../src/bot.ts";
-import { LANDMARKS, blocks, dirBeside, kerb, leftOf, spots, stops } from "../src/plan.ts";
-import { BEEP, FINE, FULL_BONUS, LIMIT, QUICK, SEATS, SHIFT, Sim, type Input, type Rider, type SimEvent } from "../src/sim.ts";
+import { DIRS, PLACES, leftOf, type Place } from "../src/plan.ts";
+import { Radio } from "../src/radio.ts";
+import { PARTS, TRIMS, bank, buyPart, fit, load, newSave, store } from "../src/save.ts";
+import { dailyShift } from "../src/shift.ts";
+import { BEEP, FAST_LIMIT, FINE, FULL_BONUS, LIMIT, QUICK, RANKS, SEATS, Sim, rank, type Input, type Options, type Rider, type SimEvent } from "../src/sim.ts";
+import { REGULARS, waiting } from "../src/stories.ts";
 
 const DT = 1 / 60;
+const { kowloon, hills } = PLACES;
+const { stops, spots, kerb } = kowloon;
 const IDLE: Input = { throttle: 0, brake: 0, steer: 0, drift: false };
 const GO = { ...IDLE, throttle: 1 };
 
-function start(seed = 1, options = {}) {
+function start(seed = 1, options: Options = {}) {
   const events: SimEvent[] = [];
   const sim = new Sim((e) => events.push(e), seed, options);
   return { sim, events, seen: (type: SimEvent["type"]) => events.filter((e) => e.type === type).length };
 }
 
 /** A street with nobody else in it. */
-function empty(options = {}) {
+function empty(options: Options = {}) {
   const game = start(1, { cars: 0, rivals: 0, ...options });
   game.sim.groups = [];
   Object.assign(game.sim, { nextGroup: 1e6, nextPolice: 1e6 });
@@ -32,16 +38,23 @@ function put(sim: Sim, spot: { x: number; z: number; nx: number; nz: number }) {
 
 const rider = (values: Partial<Rider>): Rider => ({ id: 900, fare: 20, mood: 1, shoutAt: 1e6, told: false, reached: false, ...values });
 
-test("every stop is on a kerb with the road on its open side", () => {
-  for (const spot of [...stops, ...spots]) {
-    assert.ok(Math.abs(kerb(spot.x, spot.z).distance) < 0.01);
-    assert.ok(kerb(spot.x + spot.nx * 4, spot.z + spot.nz * 4).distance > 3.9);
-    const left = leftOf(dirBeside(spot));
-    assert.deepEqual([left.x + spot.nx, left.z + spot.nz], [0, 0]);
+test("every stop is on a kerb, beside a real road that has it on the left", () => {
+  for (const place of [kowloon, hills]) {
+    for (const spot of [...place.stops, ...place.spots]) {
+      const where = `${place.id} ${spot.x},${spot.z}`;
+      assert.ok(Math.abs(place.kerb(spot.x, spot.z).distance) < 0.01, where);
+      assert.ok(place.kerb(spot.x + spot.nx * 4, spot.z + spot.nz * 4).distance > 3.9, where);
+      const { i, j, dir } = spot.road, d = DIRS[dir], left = leftOf(dir);
+      assert.ok(place.link(i, j, dir), where);
+      assert.deepEqual([left.x + spot.nx, left.z + spot.nz], [0, 0]);
+      const along = (spot.x - place.xs[i]) * d.x + (spot.z - place.zs[j]) * d.z;
+      assert.ok(along > 12 && along < place.lengthOf(spot.road) - 12, `${where} is ${along} along`);
+      assert.ok(Math.abs((spot.x - place.xs[i]) * left.x + (spot.z - place.zs[j]) * left.z - 7.5) < 0.01, where);
+    }
+    assert.equal(new Set(place.stops.map((s) => `${s.x},${s.z}`)).size, 8);
+    assert.ok(place.kerb(place.start.x, place.start.z).distance > 2);
   }
-  assert.equal(new Set(stops.map((s) => `${s.x},${s.z}`)).size, LANDMARKS.length);
 });
-
 test("the bus never ends up on the pavement, however badly it is driven", () => {
   const { sim } = empty();
   for (let i = 0; i < 60 * 120; i++) {
@@ -125,57 +138,149 @@ test("speeding upsets riders", () => {
   assert.ok(sim.riders[0].mood < 0.95);
 });
 
-test("traffic keeps moving, off the pavement and apart", () => {
-  const { sim } = start(5);
-  // Parked out of the way in a corner
-  Object.assign(sim.bus, { x: -174, z: -138 });
-  const moved = new Map(sim.traffic.cars.map((c) => [c.id, 0]));
-  let overlaps = 0;
-  for (let i = 0; i < 60 * 150; i++) {
-    const before = sim.traffic.cars.map((c) => [c.x, c.z]);
-    sim.step(DT, IDLE);
-    sim.traffic.cars.forEach((c, n) => {
-      const step = Math.hypot(c.x - before[n][0], c.z - before[n][1]);
-      assert.ok(step < 0.6, "cars never jump");
-      moved.set(c.id, moved.get(c.id)! + step);
-      for (const b of blocks) assert.ok(!(c.x > b.minX && c.x < b.maxX && c.z > b.minZ && c.z < b.maxZ));
-      for (const other of sim.traffic.cars.slice(n + 1)) if (Math.hypot(other.x - c.x, other.z - c.z) < 1.6) overlaps++;
-    });
-  }
-  for (const [id, distance] of moved) assert.ok(distance > 250, `car ${id} only went ${distance.toFixed(0)} m`);
-  assert.ok(overlaps < 60 * 25, `${overlaps} overlaps`);
+test("the highway has a higher limit", () => {
+  const { sim } = empty({ place: hills });
+  assert.equal(sim.limit(hills.spots.find((s) => hills.isFastRoad(s.road))!), FAST_LIMIT);
+  assert.equal(sim.limit(hills.spots[0]), LIMIT);
 });
 
-test("rivals take waiting passengers", () => {
+test("traffic keeps moving, on the road and apart", () => {
+  for (const place of [kowloon, hills]) {
+    const { sim } = start(5, { place });
+    // Parked out of the way in a corner
+    Object.assign(sim.bus, { x: place.xs[0] - 6, z: place.zs[place.zs.length - 1] + 6 });
+    const moved = new Map(sim.traffic.cars.map((c) => [c.id, 0]));
+    let overlaps = 0;
+    for (let i = 0; i < 60 * 150; i++) {
+      const before = sim.traffic.cars.map((c) => [c.x, c.z]);
+      sim.step(DT, IDLE);
+      sim.traffic.cars.forEach((c, n) => {
+        const step = Math.hypot(c.x - before[n][0], c.z - before[n][1]);
+        assert.ok(step < 0.6, "cars never jump");
+        moved.set(c.id, moved.get(c.id)! + step);
+        if (i % 10 === 0) assert.ok(place.kerb(c.x, c.z).distance > 0.5, `${place.id} car at ${c.x},${c.z}`);
+        for (const other of sim.traffic.cars.slice(n + 1)) if (Math.hypot(other.x - c.x, other.z - c.z) < 1.6) overlaps++;
+      });
+    }
+    for (const [id, distance] of moved) assert.ok(distance > 250, `${place.id} car ${id} only went ${distance.toFixed(0)} m`);
+    assert.ok(overlaps < 60 * 25, `${overlaps} overlaps`);
+  }
+});
+
+test("rivals take waiting passengers, but never a regular", () => {
   let stolen = 0;
   for (let seed = 1; seed <= 6; seed++) {
-    const { sim, seen } = start(seed);
-    Object.assign(sim.bus, { x: -174, z: -138 });
-    run(sim, SHIFT);
-    stolen += seen("stolen");
+    const { sim, events } = start(seed, { regulars: [{ id: "fong", dest: 0 }] });
+    Object.assign(sim.bus, { x: -174, z: 138 });
+    run(sim, sim.length);
+    for (const event of events) if (event.type === "stolen") {
+      stolen++;
+      assert.equal(event.group.regular, undefined);
+    }
   }
   assert.ok(stolen > 6, `${stolen} taken`);
 });
 
-const play = (seed: number, style: Style) => {
-  const { sim, seen } = start(seed);
+test("upgrades and weather change how the bus drives", () => {
+  const pull = (engine: number) => {
+    const { sim } = empty({ engine });
+    run(sim, 3, GO);
+    return sim.bus.forward;
+  };
+  assert.ok(pull(3) > pull(0) + 2);
+  const stop = (options: Options) => {
+    const { sim } = empty(options);
+    sim.bus.vz = -15;
+    const from = sim.bus.z;
+    run(sim, 3, { ...IDLE, brake: 1 });
+    return from - sim.bus.z;
+  };
+  assert.ok(stop({ brakes: 3 }) < stop({}) * 0.75);
+  assert.ok(stop({ weather: "storm" }) > stop({ weather: "clear" }) * 1.15);
+});
+
+test("savings can be spent once, and damaged saves are repaired", () => {
+  const save = newSave();
+  bank(save, "kowloon", 500);
+  assert.equal(bank(save, "kowloon", -80).record, false);
+  assert.equal(save.money, 500, "a bad shift never costs savings");
+  assert.ok(buyPart(save, "engine"));
+  assert.equal(save.money, 100);
+  assert.ok(!buyPart(save, "engine"));
+  assert.ok(!fit(save, "blossom"), "gifts cannot be bought");
+  assert.ok(!fit(save, "jade"));
+  save.money = 350;
+  assert.ok(fit(save, "jade") && fit(save, "red") && fit(save, "jade"));
+  assert.equal(save.money, 0);
+
+  const data = new Map<string, string>();
+  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => void data.set(key, value) };
+  store(save, storage);
+  assert.deepEqual(load(storage), save);
+  data.set("yaulok-save", JSON.stringify({ money: -5, parts: { engine: 99 }, owned: ["nonsense", 4], fitted: { paint: "gold" }, best: null, stories: { fong: "x" } }));
+  const fixed = load(storage);
+  assert.equal(fixed.money, 0);
+  assert.equal(fixed.parts.engine, PARTS.engine.prices.length);
+  assert.equal(fixed.fitted.paint, "red");
+  data.set("yaulok-save", "{broken");
+  data.set("yaulok-best", "462");
+  assert.equal(load(storage).best.kowloon, 462);
+  assert.deepEqual(load({ getItem() { throw new Error("blocked"); }, setItem() {} }), newSave());
+});
+
+test("the daily shift is the same all day and differs between days", () => {
+  const morning = dailyShift(new Date(2027, 0, 5, 0, 1)), evening = dailyShift(new Date(2027, 0, 5, 23, 59));
+  assert.deepEqual(morning, evening);
+  const month = Array.from({ length: 30 }, (_, day) => dailyShift(new Date(2027, 0, day + 1)));
+  assert.equal(new Set(month.map((s) => s.seed)).size, 30);
+  assert.equal(new Set(month.map((s) => s.place)).size, 2);
+});
+
+test("every story can be told to its end, and its gift exists", () => {
+  for (const { id, place, dest, chapters, gift } of REGULARS) {
+    assert.ok(PLACES[place].landmarks[dest]);
+    assert.ok(chapters.length && chapters.every((c) => c.ride.length && c.bye));
+    assert.ok(TRIMS.find((t) => t.id === gift)?.gift);
+    assert.ok(waiting(place, { [id]: chapters.length - 1 }).some((r) => r.id === id));
+    assert.ok(!waiting(place, { [id]: chapters.length }).some((r) => r.id === id));
+  }
+});
+
+test("the radio warns about each police check once", () => {
+  const { sim } = empty();
+  const radio = new Radio(() => 0.5);
+  sim.police = { spot: spots[0], until: 1e6, caught: false, told: false };
+  assert.match(radio.listen(sim)!, /Flower Market/);
+  assert.equal(radio.listen(sim), undefined);
+});
+
+const play = (seed: number, style: Style, place: Place) => {
+  const regulars = REGULARS.filter((r) => r.place === place.id).map(({ id, dest }) => ({ id, dest }));
+  const { sim, events } = start(seed, { place, regulars });
   const driver = new Driver(style);
   while (!sim.finished) sim.step(DT, driver.drive(sim, DT));
-  return { sim, seen };
+  return { sim, met: events.filter((e) => e.type === "alighted" && e.rider.regular).length };
 };
 
-test("whole shifts can be played, and better driving earns more", () => {
+test("whole shifts can be played on both routes, and better driving earns more", () => {
   const styles: [string, Style][] = [
     ["cautious", { pace: 8, corner: 5, lights: true }],
     ["steady", STEADY],
     ["quick", { pace: 18, corner: 9, lights: false }],
   ];
-  const averages = styles.map(([name, style]) => {
-    const games = Array.from({ length: 14 }, (_, n) => play(n + 1, style).sim);
-    const mean = (pick: (s: Sim) => number) => games.reduce((sum, g) => sum + pick(g), 0) / games.length;
-    console.log(`${name}: $${mean((g) => g.takings).toFixed(0)} (${Math.min(...games.map((g) => g.takings))} to ${Math.max(...games.map((g) => g.takings))}), ${mean((g) => g.carried).toFixed(0)} carried, ${mean((g) => g.crashes).toFixed(1)} crashes, ${mean((g) => g.fines).toFixed(1)} fines, ${mean((g) => g.missedShouts).toFixed(1)} late shouts`);
-    assert.ok(Math.min(...games.map((g) => g.carried)) > 0, "nobody is ever left unable to play");
-    return mean((g) => g.takings);
-  });
-  assert.ok(averages[1] > averages[0]);
+  for (const place of [kowloon, hills]) {
+    const averages = styles.map(([name, style]) => {
+      const games = Array.from({ length: 8 }, (_, n) => play(n + 1, style, place));
+      const mean = (pick: (s: Sim) => number) => games.reduce((sum, g) => sum + pick(g.sim), 0) / games.length;
+      const takings = games.map((g) => g.sim.takings);
+      console.log(`${place.id} ${name}: $${mean((g) => g.takings).toFixed(0)} (${Math.min(...takings)} to ${Math.max(...takings)}), ${mean((g) => g.carried).toFixed(0)} carried, ${mean((g) => g.crashes).toFixed(1)} crashes, ${mean((g) => g.fines).toFixed(1)} fines, ${(games.reduce((sum, g) => sum + g.met, 0) / games.length).toFixed(1)} regulars`);
+      assert.ok(Math.min(...games.map((g) => g.sim.carried)) > 0, "nobody is ever left unable to play");
+      return mean((g) => g.takings);
+    });
+    assert.ok(averages[1] > averages[0]);
+    const friendly = Array.from({ length: 6 }, (_, n) => play(n + 1, { ...STEADY, friendly: true }, place));
+    assert.ok(friendly.filter((g) => g.met).length >= 5, "regulars can nearly always be met and delivered");
+    assert.equal(rank(place, -50), RANKS[0]);
+    assert.equal(rank(place, 1e5), RANKS[4]);
+  }
 });

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ball, box, lights, mats, merge, paint, shine, tube } from "./materials.ts";
-import { LANDMARKS, stops } from "./plan.ts";
+import type { Place } from "./plan.ts";
 import { HK_FONT, canvasTexture, panelSign } from "./textures.ts";
 
 type Parts = THREE.BufferGeometry[];
@@ -115,9 +115,103 @@ const BUILDERS: ((solid: Parts, lit: Parts) => void)[] = [
   },
 ];
 
+/** A tiled roof with upturned ends. */
+const roof = (solid: Parts, w: number, d: number, y: number, z: number, color: number) => {
+  for (const side of [1, -1]) solid.push(paint(new THREE.BoxGeometry(w, 0.22, d * 0.56).rotateX(side * 0.46).translate(0, y + 0.55, z + (side * d) / 4), color));
+  solid.push(box(w * 0.92, 0.4, 0.45, 0, y + 0.55 + d * 0.13, z, 0xc99a3a));
+};
+
+const HILL_BUILDERS: typeof BUILDERS = [
+  // MTR Station: a glass entrance with a glowing red roundel
+  (solid, lit) => {
+    solid.push(box(19, 0.4, 12, 0, 5.4, -10.5, 0xd4d8da), box(18, 5.2, 0.3, 0, 2.6, -16, 0x9aa4aa), box(6, 0.9, 4, 0, 0.45, -10, 0x4a5054));
+    for (let i = 0; i < 7; i++) solid.push(box(0.16, 5.2, 0.16, -9 + i * 3, 2.6, -4.8, 0x8a9498));
+    lit.push(box(17.6, 0.08, 10.5, 0, 5.15, -10.5, c(0.75, 0.85, 0.9)), box(17, 3.6, 0.1, 0, 2.6, -15.8, c(0.3, 0.42, 0.46)));
+    lit.push(paint(new THREE.CylinderGeometry(1.3, 1.3, 0.3, 28).rotateX(Math.PI / 2).translate(0, 7.4, -4.8), c(1.5, 0.12, 0.1)));
+    for (const x of [-0.55, 0, 0.55]) lit.push(box(0.16, 1.5, 0.36, x, 7.4, -4.8, c(1.3, 1.2, 1.1)));
+    lit.push(box(1.7, 0.16, 0.36, 0, 7.4, -4.8, c(1.3, 1.2, 1.1)));
+  },
+  // Hospital: a white canopy, a lit cross and a waiting ambulance
+  (solid, lit) => {
+    solid.push(box(16, 0.5, 3.4, 0, 4.4, -2.2, 0xe6eaec), box(16, 4, 0.2, 0, 2, -3.85, 0xc4ced4));
+    lit.push(box(9, 3, 0.1, 0, 1.7, -3.7, c(0.75, 0.9, 1)), box(2.4, 0.7, 0.3, -6, 6.4, -1, c(1.6, 0.16, 0.14)), box(0.7, 2.4, 0.3, -6, 6.4, -1, c(1.6, 0.16, 0.14)));
+    for (const x of [-7.5, 7.5]) solid.push(tube(0.14, 4.4, x, 2.2, -0.8, 0xb4bcc0));
+    solid.push(box(4.6, 1.9, 1.9, 5, 1.35, -1.9, 0xf2f2ea), box(4.64, 0.3, 1.94, 5, 1.2, -1.9, 0xc4242a));
+    lit.push(box(1, 0.2, 0.4, 5.6, 2.4, -1.9, c(0.4, 0.9, 3)));
+  },
+  // Wet Market: vegetables and fish under red lamps
+  (solid, lit) => {
+    for (const x of [-6.6, -2.2, 2.2, 6.6]) {
+      solid.push(box(4.1, 0.1, 2.8, x, 3.1, -2.6, 0x2f7a4a), box(3.8, 0.8, 1.4, x, 0.55, -2.2, 0x6b7a78));
+      for (let i = 0; i < 18; i++) solid.push(ball(0.2, x - 1.6 + (i % 9) * 0.4, 1.05, -1.9 - Math.floor(i / 9) * 0.5, [0x4f8a34, 0x7ab04a, 0xd9582a, 0xe9e4d0, 0x8a3a6a, 0xc9ccd2][(Math.floor(i / 3) + Math.round(x + 7)) % 6], 4));
+      for (const at of [-1.1, 0, 1.1]) lit.push(paint(new THREE.ConeGeometry(0.3, 0.32, 10).translate(x + at, 2.45, -1.9), c(1.5, 0.2, 0.12)));
+    }
+  },
+  // Country Park: a timber shelter and a barbecue
+  (solid, lit) => {
+    roof(solid, 9, 6, 3, -8, 0x5a4a34);
+    for (const x of [-3.6, 3.6]) for (const z of [-5.8, -10.2]) solid.push(tube(0.18, 3.2, x, 1.6, z, 0x6a5238));
+    solid.push(box(4, 0.14, 1.2, 0, 0.9, -8, 0x7a6040), box(4, 0.12, 0.45, 0, 0.5, -6.8, 0x7a6040), box(4, 0.12, 0.45, 0, 0.5, -9.2, 0x7a6040), box(3.4, 1.7, 0.16, -7.4, 1.9, -3, 0x5a3f24));
+    lit.push(ball(0.2, 0, 2.8, -8, c(1.7, 1.2, 0.6)), box(3, 1.3, 0.05, -7.4, 1.95, -2.88, c(0.36, 0.5, 0.26)));
+    solid.push(tube(0.8, 0.6, 7, 0.4, -5, 0x5d5a54, 10));
+    for (let i = 0; i < 7; i++) lit.push(ball(0.13, 7 + Math.sin(i * 2.4) * 0.45, 0.76, -5 + Math.cos(i * 2.4) * 0.45, c(2, 0.5, 0.1), 3));
+  },
+  // Seafood Pier: a floating restaurant, strung with lights
+  (solid, lit) => {
+    solid.push(box(4, 0.3, 22, 0, -0.1, -11, 0x6a5a44), box(26, 1.8, 11, 0, -0.4, -27, 0x7a1f1a), box(23, 3.6, 9, 0, 2.3, -27, 0xa8382a), box(17, 3.2, 7, 0, 6.6, -27, 0xa8382a));
+    for (const [w, d, y] of [[26, 12, 4], [20, 10, 8]]) roof(solid, w, d, y, -27, 0x2f7a5a);
+    for (let i = 0; i < 8; i++) lit.push(box(1.9, 2, 0.1, -9.6 + i * 2.75, 2.3, -22.45, c(1.2, 0.8, 0.35)));
+    for (let i = 0; i < 6; i++) lit.push(box(1.9, 1.7, 0.1, -7 + i * 2.8, 6.6, -23.45, c(1.2, 0.8, 0.35)));
+    for (let i = 0; i <= 36; i++) lit.push(ball(0.13, -13 + i * 0.72, 4.35, -20.9, i % 2 ? c(1.8, 1.3, 0.5) : c(1.7, 0.3, 0.2), 3));
+    for (let z = -3; z > -21; z -= 3) for (const x of [-1.9, 1.9]) {
+      solid.push(tube(0.06, 1.1, x, 0.6, z, 0x4a3c2c, 5));
+      lit.push(ball(0.12, x, 1.25, z, c(1.7, 1.25, 0.6), 4));
+    }
+  },
+  // Monastery: a gate, a stair of lanterns and a pagoda
+  (solid, lit) => {
+    for (const x of [-4.5, 4.5]) solid.push(box(0.9, 5.4, 0.9, x, 2.7, -3.4, 0xa8382a));
+    solid.push(box(11, 0.7, 0.7, 0, 5, -3.4, 0xa8382a));
+    roof(solid, 13, 3.4, 5.6, -3.4, 0x2f7a5a);
+    for (let i = 0; i < 9; i++) solid.push(box(5, 0.35, 1.5, 0, i * 0.3, -5.5 - i * 1.4, 0x8d877c));
+    for (let i = 0; i < 5; i++) for (const x of [-3, 3]) {
+      solid.push(tube(0.16, 1, x, 0.6 + i * 0.6, -5.5 - i * 2.8, 0x8d877c, 6));
+      lit.push(ball(0.28, x, 1.3 + i * 0.6, -5.5 - i * 2.8, c(1.6, 0.85, 0.3), 5));
+    }
+    for (let level = 0; level < 6; level++) {
+      const r = 4 - level * 0.45, y = 3.5 + level * 3.1;
+      solid.push(tube(r * 0.78, 2.6, 0, y + 1.2, -23, 0xb8442f, 8), paint(new THREE.CylinderGeometry(r * 0.5, r * 1.25, 0.8, 8).translate(0, y + 2.9, -23), 0x2f7a5a));
+      lit.push(paint(new THREE.CylinderGeometry(r * 0.79, r * 0.79, 1.1, 8, 1, true).translate(0, y + 1.3, -23), c(0.95, 0.6, 0.24)));
+    }
+    solid.push(paint(new THREE.ConeGeometry(0.3, 3, 6).translate(0, 23.6, -23), 0xd9b03a), box(10, 5, 10, 0, 1, -23, 0x7a756a));
+  },
+  // Walled Village: grey brick walls, a gatehouse and couplets
+  (solid, lit) => {
+    solid.push(box(20.6, 4.2, 0.9, 0, 2.1, -5.4, 0x7a7c7a), box(6.4, 6, 3, 0, 3, -5.6, 0x6e706e), box(2.4, 3.2, 3.2, 0, 1.6, -5.5, 0x1a1614));
+    roof(solid, 8, 4.6, 6, -5.6, 0x4a4f50);
+    for (let i = 0; i < 12; i++) solid.push(box(0.9, 0.5, 1, -9.8 + i * 1.78, 4.45, -5.4, 0x7a7c7a));
+    for (const x of [-1.7, 1.7]) {
+      lit.push(box(0.5, 2.6, 0.06, x, 2, -4.02, c(0.85, 0.09, 0.07)), paint(new THREE.SphereGeometry(0.42, 10, 8).scale(1, 0.85, 1).translate(x * 1.6, 4, -3.6), c(1.5, 0.22, 0.1)));
+    }
+    lit.push(box(1.9, 2.6, 0.05, 0, 1.4, -3.88, c(0.5, 0.3, 0.12)));
+    for (const x of [-7, -3.8, 4, 7.2]) solid.push(box(3, 5.4, 6, x, 2.7, -11, 0x86837a));
+  },
+  // Terminus: a long shelter, a tea kiosk and parked minibuses
+  (solid, lit) => {
+    solid.push(box(20, 0.3, 4.2, 0, 3.6, -2.4, 0x3f7a5a));
+    for (const x of [-9, -3, 3, 9]) solid.push(tube(0.12, 3.5, x, 1.75, -3.6, 0xc9c4b4));
+    lit.push(box(18, 0.07, 0.3, 0, 3.4, -2.4, c(1.1, 1.2, 1.1)), box(2.6, 1.2, 0.1, 7.2, 1.9, -7.9, c(1.2, 0.85, 0.4)));
+    solid.push(box(3.6, 2.8, 2.6, 7.2, 1.5, -9.3, 0x2f6a8a), box(4.2, 0.15, 3.8, 7.2, 3, -8.9, 0xc0342a));
+    for (const x of [-7, -3.6, -0.2]) {
+      solid.push(box(2.06, 1, 6.7, x, 0.95, -11, 0xefe6cc), box(1.98, 0.95, 6.3, x, 1.88, -11, 0x11181f), box(2.08, 0.36, 6.6, x, 2.5, -11, 0xc4161c));
+      for (const side of [-0.95, 0.95]) for (const z of [-9, -13]) solid.push(paint(new THREE.CylinderGeometry(0.37, 0.37, 0.24, 12).rotateZ(Math.PI / 2).translate(x + side, 0.37, z), 0x141414));
+    }
+  },
+];
+
 export interface LandmarkView { update(wanted: number, time: number): void }
 
-export function buildLandmarks(scene: THREE.Scene, props: Parts, lit: Parts): LandmarkView[] {
+export function buildLandmarks(root: THREE.Group, place: Place, props: Parts, lit: Parts): LandmarkView[] {
   const beamMap = canvasTexture(8, 256, (ctx) => {
     const g = ctx.createLinearGradient(0, 0, 0, 256);
     g.addColorStop(0, "rgba(255,255,255,0)");
@@ -125,11 +219,12 @@ export function buildLandmarks(scene: THREE.Scene, props: Parts, lit: Parts): La
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 8, 256);
   });
-  return LANDMARKS.map((landmark, i) => {
-    const { x, z, nx, nz } = stops[i];
+  const builders = place.id === "kowloon" ? BUILDERS : HILL_BUILDERS;
+  return place.landmarks.map((landmark, i) => {
+    const { x, z, nx, nz } = place.stops[i];
     const turn = Math.atan2(nx, nz);
     const solid: Parts = [], glowing: Parts = [];
-    BUILDERS[i](solid, glowing);
+    builders[i](solid, glowing);
     for (const [from, to] of [[solid, props], [glowing, lit]]) to.push(merge(from).rotateY(turn).translate(x, 0.12, z));
     lights.add(x - nx * 1.5, z - nz * 1.5, 24, landmark.color, 0.6);
     lights.add(x - nx * 7, z - nz * 7, 14, "#ffc27a", 0.4);
@@ -196,7 +291,7 @@ export function buildLandmarks(scene: THREE.Scene, props: Parts, lit: Parts): La
         group.add(tile);
       }
     }
-    scene.add(group);
+    root.add(group);
 
     return {
       update(wanted: number, time: number) {

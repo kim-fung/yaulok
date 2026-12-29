@@ -1,4 +1,4 @@
-import { COLS, DIRS, PITCH_X, PITCH_Z, ROWS, headingOf, isStreet, leftOf, roadBeside, streetX, streetZ, wrap, type Spot } from "./plan.ts";
+import { DIRS, headingOf, leftOf, wrap, type Place, type Spot } from "./plan.ts";
 
 export type CarKind = "taxi" | "car" | "van" | "decker" | "rival";
 export const CARS: Record<CarKind, { length: number; width: number; mass: number }> = {
@@ -16,6 +16,8 @@ const MOUTH = 9.5;
 const LANE = 2.2;
 const KERB_LANE = 5.7;
 const CRUISE = 10;
+const FAST = 16.5;
+const TURN = 6.5;
 
 export interface Car {
   id: number;
@@ -48,26 +50,27 @@ export interface Car {
 }
 
 export interface Body { x: number; z: number; heading: number; length: number }
-export interface Queue { spot: Spot; people: unknown[] }
+export interface Queue { spot: Spot; people: unknown[]; /** Regulars wait for you, so rivals leave them alone. */ regular?: string }
 
 const CYCLE = 15;
 /** Which way has a green light. Neighbouring junctions take turns, so there is always a way through. */
-export function greenAt(i: number, j: number, dir: number, time: number) {
+export function greenAt(place: Place, i: number, j: number, dir: number, time: number) {
+  if (!place.lights[i][j]) return true;
   const t = (time + ((i + j) % 2) * (CYCLE / 2)) % CYCLE;
   return dir % 2 ? t > CYCLE / 2 && t < CYCLE - 1.4 : t < CYCLE / 2 - 1.4;
 }
 
-const roadLength = (dir: number) => (dir % 2 ? PITCH_X : PITCH_Z) - 2 * MOUTH;
-
 export class Traffic {
   readonly cars: Car[] = [];
   private random: () => number;
+  private place: Place;
 
-  constructor(count: number, rivals: number, random: () => number, keepClear: { x: number; z: number }) {
+  constructor(place: Place, count: number, rivals: number, random: () => number, keepClear: { x: number; z: number }) {
     this.random = random;
+    this.place = place;
     const slots: { i: number; j: number; dir: number; s: number }[] = [];
-    for (let i = 0; i < COLS; i++) for (let j = 0; j < ROWS; j++) for (let dir = 0; dir < 4; dir++) {
-      if (isStreet(i + DIRS[dir].x, j + DIRS[dir].z)) for (const s of [4, 24]) slots.push({ i, j, dir, s });
+    for (let i = 0; i < place.xs.length; i++) for (let j = 0; j < place.zs.length; j++) for (let dir = 0; dir < 4; dir++) {
+      if (place.link(i, j, dir)) for (let s = 4; s < this.roadLength({ i, j, dir }) - 15; s += 20) slots.push({ i, j, dir, s });
     }
     for (let n = 0; n < count + rivals && slots.length; n++) {
       const [slot] = slots.splice(Math.floor(random() * slots.length), 1);
@@ -77,7 +80,7 @@ export class Traffic {
         pushX: 0, pushZ: 0, pushVX: 0, pushVZ: 0, dazed: 0, blocked: 0, ghost: 0, braking: false, held: 0, rest: 12 + n * 9,
       };
       car.next = this.choose(car);
-      this.place(car);
+      this.settle(car);
       if (Math.hypot(car.x - keepClear.x, car.z - keepClear.z) < 26) n--;
       else this.cars.push(car);
     }
@@ -86,22 +89,23 @@ export class Traffic {
   step(dt: number, time: number, player: Body, queues: Queue[], steal: (queue: Queue, car: Car) => void, honk: (car: Car) => void) {
     for (const car of this.cars) {
       const { length } = CARS[car.kind];
-      let target = car.turning ? 6.5 : CRUISE;
+      let target = car.turning ? (car.next === car.dir ? Math.max(CRUISE, car.speed) : TURN) : this.place.isFastRoad(car) ? FAST : CRUISE;
       let waiting = false;
       car.ghost = Math.max(0, car.ghost - dt);
       car.rest = Math.max(0, car.rest - dt);
 
       if (!car.turning) {
-        const left = roadLength(car.dir) - car.s - length / 2;
+        const left = this.roadLength(car) - car.s - length / 2;
+        if (car.next !== car.dir) target = Math.min(target, Math.sqrt(TURN ** 2 + 2 * 4 * Math.max(0, left)));
         const [bi, bj] = [car.i + DIRS[car.dir].x, car.j + DIRS[car.dir].z];
-        if (left > -1.5 && left < 22 && !greenAt(bi, bj, car.dir, time)) {
+        if (left > -1.5 && left < 22 && !greenAt(this.place, bi, bj, car.dir, time)) {
           target = Math.min(target, Math.max(0, (left - 0.4) * 1.1));
           waiting = left < 2;
         }
       }
 
       const ahead = this.gap(car, player);
-      if (ahead.gap < 16) target = Math.min(target, Math.max(0, (ahead.gap - 2) * 0.9));
+      if (ahead.gap < 30) target = Math.min(target, Math.max(0, (ahead.gap - 2) * 0.9));
       if (car.speed < 0.3 && ahead.gap < 3 && !waiting) {
         const before = car.blocked;
         car.blocked += dt;
@@ -147,7 +151,7 @@ export class Traffic {
         car.pushZ *= back;
       }
       this.advance(car, car.speed * dt);
-      this.place(car);
+      this.settle(car);
     }
   }
 
@@ -162,21 +166,21 @@ export class Traffic {
     const own = CARS[car.kind].length / 2;
     let gap = Infinity;
     let isPlayer = false;
-    const look = (body: Body, width: number, mine: boolean) => {
+    const look = (body: Omit<Body, "length">, long: number, width: number, mine: boolean) => {
       const dx = body.x - car.x, dz = body.z - car.z;
       const along = dx * fx + dz * fz;
-      if (along <= 0 || along > 26) return;
+      if (along <= 0 || along > 38 || Math.abs(dx * fz - dz * fx) > 7) return;
       // Something side-on takes up more of the lane
       const across = Math.abs(Math.sin(wrap(body.heading - car.heading)));
-      if (Math.abs(dx * fz - dz * fx) > width + across * (body.length / 2 - 0.9)) return;
-      const space = along - own - body.length / 2 * (1 - across) - across;
+      if (Math.abs(dx * fz - dz * fx) > width + across * (long / 2 - 0.9)) return;
+      const space = along - own - (long / 2) * (1 - across) - across;
       if (space < gap) {
         gap = space;
         isPlayer = mine;
       }
     };
-    look(player, 1.9, true);
-    if (!car.ghost) for (const other of this.cars) if (other !== car) look({ x: other.x, z: other.z, heading: other.heading, length: CARS[other.kind].length }, 1.7, false);
+    look(player, player.length, 1.9, true);
+    if (!car.ghost) for (const other of this.cars) if (other !== car) look(other, CARS[other.kind].length, 1.7, false);
     return { gap, player: isPlayer };
   }
 
@@ -184,17 +188,17 @@ export class Traffic {
     if (car.rest) return;
     const { x, z } = DIRS[car.dir];
     for (const queue of queues) {
-      if (!queue.people.length) continue;
-      const road = roadBeside(queue.spot);
+      if (!queue.people.length || queue.regular) continue;
+      const { road } = queue.spot;
       if (road.i !== car.i || road.j !== car.j || road.dir !== car.dir) continue;
-      const gap = (queue.spot.x - streetX(car.i)) * x + (queue.spot.z - streetZ(car.j)) * z - MOUTH - car.s;
+      const gap = (queue.spot.x - this.place.xs[car.i]) * x + (queue.spot.z - this.place.zs[car.j]) * z - MOUTH - car.s;
       if (gap > -1.5 && gap < 26) return { queue, gap };
     }
   }
 
   private choose(car: Car) {
     const i = car.i + DIRS[car.dir].x, j = car.j + DIRS[car.dir].z;
-    const ways = [0, 0, 1, 3].map((turn) => (car.dir + turn) % 4).filter((dir) => isStreet(i + DIRS[dir].x, j + DIRS[dir].z));
+    const ways = [0, 0, 1, 3].map((turn) => (car.dir + turn) % 4).filter((dir) => this.place.link(i, j, dir));
     return ways[Math.floor(this.random() * ways.length)];
   }
 
@@ -205,8 +209,8 @@ export class Traffic {
 
   private advance(car: Car, distance: number) {
     car.s += distance;
-    if (!car.turning && car.s >= roadLength(car.dir)) {
-      car.s -= roadLength(car.dir);
+    if (!car.turning && car.s >= this.roadLength(car)) {
+      car.s -= this.roadLength(car);
       car.turning = true;
     } else if (car.turning && car.s >= this.turnLength(car)) {
       car.s -= this.turnLength(car);
@@ -218,16 +222,21 @@ export class Traffic {
     }
   }
 
-  private place(car: Car) {
+  private roadLength(road: { i: number; j: number; dir: number }) {
+    return this.place.lengthOf(road) - 2 * MOUTH;
+  }
+
+  private settle(car: Car) {
+    const { xs, zs } = this.place;
     const d = DIRS[car.dir], left = leftOf(car.dir);
     if (!car.turning) {
       const along = MOUTH + car.s;
-      car.x = streetX(car.i) + d.x * along + left.x * car.offset;
-      car.z = streetZ(car.j) + d.z * along + left.z * car.offset;
+      car.x = xs[car.i] + d.x * along + left.x * car.offset;
+      car.z = zs[car.j] + d.z * along + left.z * car.offset;
       car.heading = headingOf(car.dir);
     } else {
       const e = DIRS[car.next], after = leftOf(car.next);
-      const cx = streetX(car.i + d.x), cz = streetZ(car.j + d.z);
+      const cx = xs[car.i + d.x], cz = zs[car.j + d.z];
       const t = Math.min(1, car.s / this.turnLength(car));
       const ax = cx - d.x * MOUTH + left.x * car.offset, az = cz - d.z * MOUTH + left.z * car.offset;
       const bx = cx + e.x * MOUTH + after.x * car.offset, bz = cz + e.z * MOUTH + after.z * car.offset;

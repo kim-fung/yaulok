@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { EDGE } from "./plan.ts";
+import type { Place } from "./plan.ts";
 import { glowTexture } from "./textures.ts";
 
 /** The ground covered by the light map, as x, z, width and depth. */
-const AREA = new THREE.Vector4(EDGE.minX - 30, EDGE.minZ - 30, EDGE.maxX - EDGE.minX + 60, EDGE.maxZ - EDGE.minZ + 60);
+const AREA = new THREE.Vector4(0, 0, 1, 1);
 const MAP = 1024;
 
 /** A picture of the city from above holding the coloured light that signs and lamps throw on their surroundings. */
@@ -16,13 +16,19 @@ class LightMap {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = MAP;
     this.ctx = canvas.getContext("2d")!;
-    this.ctx.fillStyle = "#000";
-    this.ctx.fillRect(0, 0, MAP, MAP);
-    this.ctx.globalCompositeOperation = "lighter";
     this.texture = new THREE.CanvasTexture(canvas);
     this.texture.flipY = false;
     this.texture.generateMipmaps = false;
     this.texture.minFilter = THREE.LinearFilter;
+  }
+
+  /** Starts again in the dark, covering a new place. */
+  reset({ edge }: Place) {
+    AREA.set(edge.minX - 30, edge.minZ - 30, edge.maxX - edge.minX + 60, edge.maxZ - edge.minZ + 60);
+    this.ctx.globalCompositeOperation = "source-over";
+    this.ctx.fillStyle = "#000";
+    this.ctx.fillRect(0, 0, MAP, MAP);
+    this.ctx.globalCompositeOperation = "lighter";
   }
 
   add(x: number, z: number, radius: number, color: string, strength: number) {
@@ -44,7 +50,9 @@ class LightMap {
 }
 
 export const lights = new LightMap();
-const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA } };
+/** How wet everything is, which the weather sets. */
+export const soaking = { value: 1 };
+const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, soaking };
 
 /**
  * Standard material that also picks up light from nearby signs. Its transparency
@@ -71,7 +79,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
         varying float vUp;
         uniform sampler2D lightMapTop;
         uniform vec4 lightArea;
-        uniform float wetness, glowAmount;
+        uniform float wetness, glowAmount, soaking;
         float dots(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
           p += dot(p, p + 45.32);
@@ -83,7 +91,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
           return mix(mix(dots(i), dots(i + vec2(1, 0)), f.x), mix(dots(i + vec2(0, 1)), dots(i + vec2(1, 1)), f.x), f.y);
         }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
-        float soaked = wetness * smoothstep(0.85, 0.97, vUp);
+        float soaked = wetness * soaking * smoothstep(0.85, 0.97, vUp);
         float puddle = 0.0;
         if (soaked > 0.0) {
           puddle = smoothstep(0.42, 0.62, patches(vPlace.xz * 0.22) * 0.65 + patches(vPlace.xz * 0.9) * 0.35);
@@ -153,4 +161,6 @@ export const mats = {
   pool: shine(new THREE.MeshBasicMaterial({ map: glow, vertexColors: true })),
   glow,
 };
+/** Kept when one place is swapped for another. */
+export const isShared = (material: THREE.Material) => Object.values(mats).includes(material as never);
 mats.lit.color.setScalar(1.9);

@@ -1,25 +1,27 @@
-import { LANDMARKS, clamp, kerb, seeded, spots, stops, streetX, streetZ, HALF, PITCH_Z, type Spot } from "./plan.ts";
+import { HALF, PLACES, clamp, seeded, type Place, type Spot } from "./plan.ts";
+import { GRIP, type Weather } from "./shift.ts";
 import { CARS, Traffic, type Queue } from "./traffic.ts";
 
-export const SHIFT = 180;
 export const SEATS = 16;
 /** Red minibuses must show their speed inside, and the display beeps above 80 km/h. */
 export const BEEP = 80 / 3.6;
-/** Fastest speed that police let past, in metres per second. */
+/** Fastest speeds that police let past in town and on the highway, in metres per second. */
 export const LIMIT = 50 / 3.6;
+export const FAST_LIMIT = 80 / 3.6;
 export const FINE = 80;
 export const FULL_BONUS = 40;
 export const TIP = 8;
 /** Extra for stopping in time when someone shouts. */
 export const QUICK = 14;
 export const SHOUT_TIME = 10;
+/** Regulars tip well, to make up for going out of your way. */
+export const FRIEND_TIP = 40;
 const TOP = 25.5;
 const RADAR = 34;
-const QUEUES = 12;
 export const BUS = { length: 6.9, width: 2.1 };
 
 export interface Input { throttle: number; brake: number; /** 1 is full left. */ steer: number; drift: boolean }
-export interface Person { id: number; /** Which landmark they want, or undefined to be let off wherever they shout. */ dest?: number; fare: number }
+export interface Person { id: number; /** Set for someone with a story. */ regular?: string; /** Which landmark they want, or undefined to be let off wherever they shout. */ dest?: number; fare: number }
 export interface Group extends Queue { id: number; people: Person[]; patience: number; dest?: number }
 export interface Rider extends Person {
   mood: number;
@@ -49,19 +51,33 @@ export type SimEvent =
   | { type: "finished" };
 
 export const RANKS = [
-  { from: 1300, name: "Legend of the night shift", zh: "亡命小巴" },
-  { from: 950, name: "Old hand", zh: "老司機" },
-  { from: 600, name: "Full-time driver", zh: "正職司機" },
-  { from: 300, name: "Relief driver", zh: "替更司機" },
-  { from: -Infinity, name: "Learner", zh: "學神" },
+  { name: "Learner", zh: "學神" },
+  { name: "Relief driver", zh: "替更司機" },
+  { name: "Full-time driver", zh: "正職司機" },
+  { name: "Old hand", zh: "老司機" },
+  { name: "Legend of the night shift", zh: "亡命小巴" },
 ];
-export const rank = (takings: number) => RANKS.find((r) => takings >= r.from)!;
+export const rank = (place: Place, takings: number) => RANKS[place.ranks.filter((from) => takings >= from).length];
 
 const manhattan = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
-const START = { x: -5.2, z: streetZ(3) - HALF - 6 };
+
+export interface Options {
+  place?: Place;
+  cars?: number;
+  rivals?: number;
+  length?: number;
+  weather?: Weather;
+  /** Levels of each upgrade, from 0. */
+  engine?: number;
+  brakes?: number;
+  /** Regulars who will turn up during the shift. */
+  regulars?: { id: string; dest: number }[];
+}
 
 export class Sim {
-  readonly bus = { ...START, heading: Math.PI, vx: 0, vz: 0, forward: 0, slide: 0, steer: 0, length: BUS.length };
+  readonly place: Place;
+  readonly weather: Weather;
+  readonly bus = { x: 0, z: 0, heading: Math.PI, vx: 0, vz: 0, forward: 0, slide: 0, steer: 0, length: BUS.length };
   readonly traffic: Traffic;
   groups: Group[] = [];
   riders: Rider[] = [];
@@ -79,6 +95,11 @@ export class Sim {
   private random: () => number;
   private ids = 0;
   private doorWait = 0;
+  private pull: number;
+  private top: number;
+  private stopping: number;
+  private side: number;
+  private regulars: { id: string; dest: number; at: number }[];
   private nextGroup = 3;
   private nextPolice = 38;
   private crashRest = 0;
@@ -89,15 +110,22 @@ export class Sim {
   private latched = false;
   readonly length: number;
 
-  constructor(emit: (event: SimEvent) => void, seed: number, { cars = 32, rivals = 2, length = SHIFT } = {}) {
+  constructor(emit: (event: SimEvent) => void, seed: number, { place = PLACES.kowloon, cars = place.cars, rivals = 2, length = place.shift, weather = "rain", engine = 0, brakes = 0, regulars = [] }: Options = {}) {
     this.emit = emit;
     this.random = seeded(seed);
+    this.place = place;
+    this.weather = weather;
     this.length = length;
-    this.traffic = new Traffic(cars, rivals, this.random, START);
+    Object.assign(this.bus, place.start);
+    this.pull = 9 * (1 + engine * 0.16);
+    this.top = TOP + engine * 1.4;
+    this.stopping = 17 * GRIP[weather].brake * (1 + brakes * 0.2);
+    this.side = GRIP[weather].side;
+    this.regulars = regulars.map((r, i) => ({ ...r, at: length * (0.14 + i * 0.36) }));
+    this.traffic = new Traffic(place, cars, rivals, this.random, place.start);
     // The first passengers are straight ahead on the left, and going just round the corner
-    const first = spots.find((s) => s.x === streetX(2) - HALF && s.nx === 1 && Math.abs(s.z - (streetZ(2) + PITCH_Z / 2 - 13)) < 1)!;
-    this.addGroup(first, 3, 5, 200);
-    while (this.groups.length < QUEUES - 2) this.spawn(30);
+    this.addGroup(place.firstSpot, 3, place.first, 200);
+    while (this.groups.length < place.queues - 2) this.spawn(30);
   }
 
   get left() { return Math.max(0, this.length - this.time); }
@@ -137,17 +165,17 @@ export class Sim {
     let forward = bus.vx * fx + bus.vz * fz;
     let slide = bus.vx * fz - bus.vz * fx;
     if (!brake) this.latched = false;
-    if (throttle > 0) forward += (forward < 0 ? 16 : 9 * (1 - (forward / TOP) ** 1.6)) * throttle * dt;
+    if (throttle > 0) forward += (forward < 0 ? 16 : this.pull * (1 - (Math.max(0, forward) / this.top) ** 1.6)) * throttle * dt;
     if (brake > 0) {
       if (forward > 0.4) {
-        forward = Math.max(0, forward - 17 * brake * dt);
+        forward = Math.max(0, forward - this.stopping * brake * dt);
         this.latched = true;
       } else if (this.latched) forward = 0;
       else forward = Math.max(-6, forward - 6 * brake * dt);
     }
     if (!throttle && !brake) forward -= Math.sign(forward) * Math.min(Math.abs(forward), (1.8 + Math.abs(forward) * 0.06) * dt);
     if (drift) forward -= Math.sign(forward) * Math.min(Math.abs(forward), 5 * dt);
-    slide *= Math.exp(-(drift ? 1.7 : 7.5) * dt);
+    slide *= Math.exp(-(drift ? 1.7 : this.side) * dt);
     bus.steer += clamp(steer - bus.steer, -5.5 * dt, 5.5 * dt);
     const pace = Math.abs(forward);
     const turn = bus.steer * Math.min(1, pace / 5) * (1.75 - 0.95 * Math.min(1, pace / TOP)) * (drift ? 1.5 : 1) * Math.sign(forward);
@@ -171,7 +199,7 @@ export class Sim {
     this.crashRest = Math.max(0, this.crashRest - dt);
     for (const along of [2.4, 0, -2.4]) {
       const fx = Math.sin(bus.heading), fz = Math.cos(bus.heading);
-      const edge = kerb(bus.x + fx * along, bus.z + fz * along);
+      const edge = this.place.kerb(bus.x + fx * along, bus.z + fz * along);
       const depth = 1.05 - edge.distance;
       if (depth > 0) {
         bus.x += edge.nx * depth;
@@ -231,11 +259,12 @@ export class Sim {
   }
 
   private alighting() {
+    const { stops } = this.place;
     const at = stops.findIndex((spot) => this.beside(spot));
     const here = this.riders.find((r) => r.dest !== undefined && r.dest === at);
     if (here) return { rider: here, spot: stops[at] };
     const shouting = this.riders.find((r) => r.left !== undefined);
-    if (shouting && kerb(this.bus.x, this.bus.z).distance < 4.6) return { rider: shouting, spot: undefined };
+    if (shouting && this.place.kerb(this.bus.x, this.bus.z).distance < 4.6) return { rider: shouting, spot: undefined };
   }
 
   private boarding() {
@@ -266,7 +295,7 @@ export class Sim {
       const { rider, spot } = off;
       this.riders.splice(this.riders.indexOf(rider), 1);
       const quick = rider.dest === undefined && rider.left! > 0;
-      const tip = rider.dest === undefined ? (quick ? QUICK : 0) : Math.round(rider.mood * TIP);
+      const tip = rider.dest === undefined ? (quick ? QUICK : 0) : Math.round(rider.mood * TIP) + (rider.regular ? FRIEND_TIP : 0);
       this.takings += rider.fare + tip;
       this.carried++;
       this.emit({ type: "alighted", rider, pay: rider.fare + tip, tip, spot });
@@ -297,13 +326,13 @@ export class Sim {
             this.missedShouts++;
             this.emit({ type: "late", rider });
           }
-        } else if (this.time > rider.shoutAt) {
+        } else if (this.time > rider.shoutAt && !this.place.inTunnel(this.bus.x, this.bus.z, -40)) {
           rider.left = SHOUT_TIME;
           this.emit({ type: "shout", rider, count: 1 });
         }
         continue;
       }
-      const stop = stops[rider.dest];
+      const stop = this.place.stops[rider.dest];
       const away = Math.hypot(stop.x - this.bus.x, stop.z - this.bus.z);
       if (away < 52 && !rider.told) {
         rider.told = true;
@@ -321,23 +350,43 @@ export class Sim {
     for (const dest of missed) this.emit({ type: "missed", dest });
   }
 
-  private addGroup(spot: Spot, count: number, dest: number | undefined, patience: number) {
-    const fare = dest === undefined ? 16 : 10 + Math.round(manhattan(spot, stops[dest]) / 20);
-    this.groups.push({ id: this.ids++, spot, dest, patience, people: Array.from({ length: count }, () => ({ id: this.ids++, dest, fare })) });
+  private addGroup(spot: Spot, count: number, dest: number | undefined, patience: number, regular?: string) {
+    const fare = dest === undefined ? 16 : 10 + Math.round(manhattan(spot, this.place.stops[dest]) / this.place.perDollar);
+    this.groups.push({ id: this.ids++, spot, dest, patience, regular, people: Array.from({ length: count }, () => ({ id: this.ids++, dest, fare, regular })) });
+  }
+
+  private free(clear: number) {
+    return this.place.spots.filter((s) => Math.hypot(s.x - this.bus.x, s.z - this.bus.z) > clear
+      && s !== this.police?.spot && this.groups.every((g) => Math.hypot(g.spot.x - s.x, g.spot.z - s.z) > 24));
   }
 
   private spawn(clear: number) {
-    const free = spots.filter((s) => Math.hypot(s.x - this.bus.x, s.z - this.bus.z) > clear
-      && s !== this.police?.spot && this.groups.every((g) => Math.hypot(g.spot.x - s.x, g.spot.z - s.z) > 24));
+    const { stops, far, patience } = this.place;
+    const free = this.free(clear);
     if (!free.length) return;
     const spot = free[Math.floor(this.random() * free.length)];
     const anywhere = this.random() < 0.22;
-    const far = stops.filter((s) => manhattan(s, spot) > 90);
-    const dest = anywhere ? undefined : far[Math.floor(this.random() * far.length)].id;
-    this.addGroup(spot, anywhere ? 1 + Math.floor(this.random() * 2) : 2 + Math.floor(this.random() * 5), dest, 45 + this.random() * 40);
+    // Most people want a proper ride, and a few are only going round the corner
+    const least = this.random() < 0.75 ? far : 90;
+    const choices = stops.filter((s) => manhattan(s, spot) > least);
+    const dest = anywhere ? undefined : choices[Math.floor(this.random() * choices.length)].id;
+    this.addGroup(spot, anywhere ? 1 + Math.floor(this.random() * 2) : 2 + Math.floor(this.random() * 5), dest, patience * (1 + this.random() * 0.9));
+  }
+
+  /** Puts a regular at the nearest free spot that is not already in sight. */
+  private greet() {
+    const [next] = this.regulars;
+    if (!next || this.time < next.at) return;
+    const { bus, place } = this;
+    const spot = this.free(48).filter((s) => manhattan(s, place.stops[next.dest]) > 100)
+      .sort((a, b) => manhattan(a, bus) - manhattan(b, bus))[0];
+    if (!spot) return;
+    this.regulars.shift();
+    this.addGroup(spot, 1, next.dest, 150, next.id);
   }
 
   private queues(dt: number) {
+    this.greet();
     for (const group of [...this.groups]) {
       if (this.beside(group.spot)) continue;
       group.patience -= dt;
@@ -345,7 +394,7 @@ export class Sim {
       this.groups.splice(this.groups.indexOf(group), 1);
       this.emit({ type: "gaveUp", group });
     }
-    if (this.groups.length < QUEUES && this.time > this.nextGroup) {
+    if (this.groups.length < this.place.queues && this.time > this.nextGroup) {
       this.spawn(55);
       this.nextGroup = this.time + 1.4;
     }
@@ -362,9 +411,10 @@ export class Sim {
     const { bus, police } = this;
     if (!police) {
       if (this.time < this.nextPolice) return;
-      const free = spots.filter((s) => {
+      const reach = this.place.far > 200 ? 420 : 190;
+      const free = this.place.spots.filter((s) => {
         const away = Math.hypot(s.x - bus.x, s.z - bus.z);
-        return away > 90 && away < 190 && this.groups.every((g) => g.spot !== s);
+        return away > 90 && away < reach && this.groups.every((g) => g.spot !== s);
       });
       if (free.length) this.police = { spot: free[Math.floor(this.random() * free.length)], until: this.time + 34, caught: false, told: false };
       return;
@@ -374,11 +424,11 @@ export class Sim {
     const along = Math.abs(dx * spot.nz - dz * spot.nx);
     const out = dx * spot.nx + dz * spot.nz;
     const onRoad = out > -1 && out < HALF * 2 + 1;
-    if (onRoad && along < 85 && !police.told) {
+    if (onRoad && along < (this.place.isFastRoad(spot.road) ? 150 : 85) && !police.told) {
       police.told = true;
       this.emit({ type: "policeAhead" });
     }
-    if (onRoad && along < RADAR && this.speed > LIMIT * 1.06 && !police.caught) {
+    if (onRoad && along < RADAR && this.speed > this.limit(spot) * 1.06 && !police.caught) {
       police.caught = true;
       police.until = this.time + 5;
       this.fines++;
@@ -391,9 +441,14 @@ export class Sim {
     }
   }
 
+  /** Fastest speed that a police check at a spot lets past. */
+  limit(spot: Spot) {
+    return this.place.isFastRoad(spot.road) ? FAST_LIMIT : LIMIT;
+  }
+
   /** How many riders want each landmark. */
   wanted() {
-    const counts = LANDMARKS.map(() => 0);
+    const counts = this.place.landmarks.map(() => 0);
     for (const { dest } of this.riders) if (dest !== undefined) counts[dest]++;
     return counts;
   }

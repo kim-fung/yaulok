@@ -1,4 +1,12 @@
+import { Music } from "./music.ts";
+
 type Shape = OscillatorType;
+const HORNS: Record<string, { type: Shape; notes: [pitch: number, delay: number, length: number][] }> = {
+  standard: { type: "sawtooth", notes: [[392, 0, 0.45], [494, 0, 0.45]] },
+  chirp: { type: "square", notes: [[784, 0, 0.09], [784, 0.14, 0.16]] },
+  bass: { type: "sawtooth", notes: [[98, 0, 1.1], [147, 0, 1.1], [196, 0.02, 1.1]] },
+  melody: { type: "triangle", notes: [[784, 0, 0.16], [988, 0.13, 0.16], [1175, 0.26, 0.16], [988, 0.39, 0.16], [1319, 0.52, 0.5]] },
+};
 
 /** Every sound is made in code. The shouts use the device's Cantonese voice, if it has one. */
 export class Sound {
@@ -10,7 +18,12 @@ export class Sound {
   private road?: GainNode;
   private skid?: GainNode;
   private beep?: GainNode;
+  private rain?: GainNode;
+  private rainLevel = 0.5;
+  private hall?: GainNode;
   private lastWords = 0;
+  private music?: Music;
+  private musicOn = true;
 
   /** Must be called from a click or key press, or browsers keep the sound blocked. */
   start() {
@@ -43,7 +56,11 @@ export class Sound {
 
     this.road = this.wash("lowpass", 420, 0.5);
     this.skid = this.wash("bandpass", 1700, 3);
-    this.wash("bandpass", 3400, 0.4).gain.value = 0.035;
+    this.rain = this.wash("bandpass", 3400, 0.4);
+    // The hollow roar of a tunnel
+    this.hall = this.wash("bandpass", 190, 2.5);
+    this.music = new Music(ctx, this.master);
+    this.music.setPlaying(this.musicOn);
 
     // The speed display's alarm, cut into short beeps
     this.beep = ctx.createGain();
@@ -91,7 +108,28 @@ export class Sound {
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(muted ? 0 : 0.5, this.ctx.currentTime, 0.03);
   }
 
-  update(speed: number, throttle: number, slide: number, beeping: boolean) {
+  setMusic(on: boolean) {
+    this.musicOn = on;
+    this.music?.setPlaying(on);
+  }
+
+  setRain(level: number) {
+    this.rainLevel = level;
+  }
+
+  thunder() {
+    this.hiss(0.7, 2.2, 0.5, 130);
+    this.hiss(0.9, 1.4, 0.3, 90);
+  }
+
+  /** A burst of static before someone talks on the radio. */
+  static() {
+    this.hiss(0, 0.12, 0.07, 2400);
+    this.tone(1150, 0.1, 0.05, 0.03, "square");
+  }
+
+  update(speed: number, throttle: number, slide: number, beeping: boolean, tunnel = false) {
+    this.music?.update();
     if (!this.ctx || !this.engine) return;
     const now = this.ctx.currentTime;
     // The pitch falls back with each change of gear
@@ -103,13 +141,15 @@ export class Sound {
     high.frequency.setTargetAtTime(pitch * 2.02, now, 0.07);
     filter.frequency.setTargetAtTime(170 + revs * 260 + throttle * 420, now, 0.08);
     gain.gain.setTargetAtTime(0.09 + throttle * 0.1, now, 0.08);
+    this.rain?.gain.setTargetAtTime(tunnel ? 0 : this.rainLevel * 0.07, now, 0.25);
+    this.hall?.gain.setTargetAtTime(tunnel ? Math.min(0.5, speed * 0.024) : 0, now, 0.25);
     this.road?.gain.setTargetAtTime(Math.min(0.3, speed * 0.013), now, 0.1);
     this.skid?.gain.setTargetAtTime(Math.abs(slide) > 2.4 ? Math.min(0.16, Math.abs(slide) * 0.018) : 0, now, 0.05);
     this.beep?.gain.setTargetAtTime(beeping ? 0.05 : 0, now, 0.02);
   }
 
   quiet() {
-    if (this.ctx) for (const gain of [this.engine?.gain, this.road, this.skid, this.beep]) gain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+    if (this.ctx) for (const gain of [this.engine?.gain, this.road, this.skid, this.beep, this.hall]) gain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
   }
 
   /** Someone calling out from the back. */
@@ -131,8 +171,9 @@ export class Sound {
     this.tone(pitch * 1.3, 0.17, 0.3, 0.13, "sawtooth");
   }
 
-  horn() {
-    for (const pitch of [392, 494]) this.tone(pitch, 0, 0.45, 0.12, "sawtooth");
+  horn(id: string) {
+    const { type, notes } = HORNS[id] ?? HORNS.standard;
+    for (const [pitch, delay, length] of notes) this.tone(pitch, delay, length, 0.12, type);
   }
 
   honk(near: number) {
