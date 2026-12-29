@@ -8,14 +8,25 @@ const MARGIN = 16;
 export class StreetMap {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  /** How wide it is on the page, as asking every time would make the browser lay the page out again. */
+  private wide = 0;
+  private due = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, resized: () => void) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
+    new ResizeObserver(([{ contentRect }]) => {
+      this.wide = Math.round(contentRect.width);
+      this.due = 0;
+      resized();
+    }).observe(canvas);
   }
 
   draw(sim: Sim, time: number) {
-    const { canvas, ctx } = this;
+    const { canvas, ctx, wide } = this;
+    // Things move so slowly across it that 20 times a second looks the same as 60
+    if (canvas.dataset.place === sim.place.id && time >= this.due - 0.05 && time < this.due) return;
+    this.due = time + 0.0499;
     const { edge: EDGE, landmarks, stops, roads, xs, zs, tunnel, id } = sim.place;
     const WIDTH = EDGE.maxX - EDGE.minX + MARGIN * 2, HEIGHT = EDGE.maxZ - EDGE.minZ + MARGIN * 2;
     if (canvas.dataset.place !== id) {
@@ -23,7 +34,7 @@ export class StreetMap {
       canvas.width = 0;
       canvas.style.aspectRatio = `${WIDTH} / ${HEIGHT}`;
     }
-    const width = Math.round(canvas.clientWidth * Math.min(devicePixelRatio, 2));
+    const width = Math.round(wide * Math.min(devicePixelRatio, 2));
     if (!width) return;
     if (canvas.width !== width) {
       canvas.width = width;
@@ -31,7 +42,7 @@ export class StreetMap {
     }
     const scale = width / WIDTH;
     // Keeps symbols readable when the map is small
-    const unit = Math.max(1, 1.02 / (canvas.clientWidth / WIDTH) * 0.62);
+    const unit = Math.max(1, 1.02 / (wide / WIDTH) * 0.62);
     ctx.setTransform(scale, 0, 0, scale, (MARGIN - EDGE.minX) * scale, (MARGIN - EDGE.minZ) * scale);
     ctx.fillStyle = "#191524";
     ctx.fillRect(EDGE.minX - MARGIN, EDGE.minZ - MARGIN, WIDTH, HEIGHT);
@@ -135,9 +146,12 @@ const ORDER = [0, 1, 2, 3, 4, 5, 6];
 
 /** The red speed display that minibuses carry for their passengers to see. */
 export function drawSpeed(canvas: HTMLCanvasElement, kmh: number) {
+  const showing = String(Math.round(kmh));
+  if (canvas.dataset.showing === showing) return;
+  canvas.dataset.showing = showing;
   const ctx = canvas.getContext("2d")!;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  const digits = String(Math.round(kmh)).padStart(3, " ");
+  const digits = showing.padStart(3, " ");
   [...digits].forEach((digit, i) => {
     const on = digit === " " ? 0 : SEGMENTS[Number(digit)];
     for (const n of ORDER) {

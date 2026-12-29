@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { buildLandmarks } from "./landmarks.ts";
-import { ball, box, city, cover, crop, distant, isShared, lights, mats, merge, paint, shadow, shine, spread, tube, waves } from "./materials.ts";
+import { ball, box, city, cover, crop, distant, isShared, lights, mats, merge, pack, paint, shadow, shine, spread, tube, waves } from "./materials.ts";
 import { buildHills } from "./hills.ts";
 import { DIRS, HALF, PAVEMENT, headingOf, leftOf, seeded, type Block, type Place, type Side } from "./plan.ts";
+import type { Sight, Solid } from "./sight.ts";
 import { greenAt } from "./traffic.ts";
 import reliefs from "./relief.json";
 import { bumps, scan } from "./scans.ts";
@@ -16,6 +17,8 @@ const FRONTS: Record<string, number> = { Hospital: 0xc2c6c4, Cinema: 0x4a3638, "
 /** Upper floors jut out over the pavement, as they do on old Hong Kong shophouses. */
 const JUT = 2;
 const SHOP = 4.2;
+/** The top of the lowest building in town. */
+const LOWEST = SHOP + 5 * FLOOR;
 
 /** The three photographed building fronts, each eight bays by eight floors. */
 const STYLES = ["old", "tile", "apartment"] as const;
@@ -38,6 +41,9 @@ const NORMALS: Record<Side, [number, number]> = { n: [0, -1], s: [0, 1], e: [1, 
 
 /** Landmarks that take the place of buildings, rather than standing in front of them. */
 const OPEN = ["廟", "市", "鐵", "圍", "總"];
+
+/** Materials of the place before. Freeing them straight away would have the same shaders built again for the next. */
+const retired = new Set<THREE.Material>();
 
 export function buildCity(scene: THREE.Scene, place: Place) {
   const { blocks, stops, landmarks: marked, edge: EDGE, xs, zs } = place;
@@ -72,16 +78,17 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     for (let floor = 0; floor < Math.min(floors, 10); floor++) for (let bay = 0; bay < across; bay++) {
       const col = (first + bay) % 8, row = (low + floor) % 8;
       for (const [x, y, pw, ph, depth] of RELIEF[style][row * 8 + col]) {
-        const stretch = wide / BAY, g = new THREE.BoxGeometry(pw * stretch, ph, depth).toNonIndexed(), { uv } = g.attributes;
+        const stretch = wide / BAY, g = new THREE.BoxGeometry(pw * stretch, ph, depth), { uv } = g.attributes;
         const u = (col + x / BAY) / 8, v = (row + y / FLOOR) / 8, du = pw / BAY / 8, dv = ph / FLOOR / 8;
         // The front shows its part of the picture, the sides repeat its edge, and the top and bottom are its rim
         for (let i = 0; i < uv.count; i++) {
-          const side = Math.floor(i / 6), s = uv.getX(i), t = uv.getY(i);
+          const side = Math.floor(i / 4), s = uv.getX(i), t = uv.getY(i);
           if (side < 2) uv.setXY(i, u + (side ? s : 1 - s) * Math.min(du, 0.018) + (side ? 0 : du - Math.min(du, 0.018)), v + t * dv);
           else uv.setXY(i, u + s * du, side < 4 ? v + t * Math.min(dv, 0.004) : v + t * dv);
         }
-        const keep = 30;
-        for (const name of ["position", "normal", "uv"]) g.setAttribute(name, new THREE.BufferAttribute(g.attributes[name].array.slice(0, keep * g.attributes[name].itemSize), g.attributes[name].itemSize));
+        // Its back is against the wall
+        for (const name of ["position", "normal", "uv"]) { const { array, itemSize } = g.attributes[name]; g.setAttribute(name, new THREE.BufferAttribute(array.slice(0, 20 * itemSize), itemSize)); }
+        g.setIndex([...g.index!.array.slice(0, 30)]);
         g.translate((bay + 0.5) * wide - w / 2 + (x + pw / 2 - BAY / 2) * stretch, base + floor * FLOOR + y + ph / 2, depth / 2);
         walls[style].push(paint(face(g, lot, 0, out), color, true));
       }
@@ -203,8 +210,8 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     // Ground floor
     const shops = Math.max(1, Math.round(w / 5.6));
     if (village) {
-      facade(style, lot, w, 1, 0.9, -PAVEMENT, color);
-      concrete.push(cover(face(new THREE.BoxGeometry(w, 0.9, 0.3).translate(0, 0.45, 0), lot, 0, -PAVEMENT - 0.1), 0x8d877a));
+      facade(style, lot, w, 1, SHOP - FLOOR, -PAVEMENT, color);
+      concrete.push(cover(face(new THREE.BoxGeometry(w, SHOP - FLOOR, 0.3).translate(0, (SHOP - FLOOR) / 2, 0), lot, 0, -PAVEMENT - 0.1), 0x8d877a));
     } else for (let i = 0; i < shops; i++) shopFront(lot, ((i + 0.5) / shops - 0.5) * w, -PAVEMENT, w / shops);
     for (const side of [-1, 1]) {
       // The side of a building on a corner has shops too
@@ -287,7 +294,10 @@ export function buildCity(scene: THREE.Scene, place: Place) {
   const pavements = blocks.map((b) => slab(b.minX, b.maxX, b.minZ, b.maxZ));
   if (!kowloon) pavements.push(slab(-116, 116, -32, -HALF), slab(-116, -91.5, -HALF, 139.5), slab(91.5, 116, -HALF, 139.5), slab(-116, 116, 139.5, 164));
   else pavements.push(slab(EDGE.minX - 30, EDGE.maxX + 30, EDGE.minZ - 24, EDGE.minZ), slab(EDGE.minX - 24, EDGE.minX, EDGE.minZ, EDGE.maxZ), slab(EDGE.maxX, EDGE.maxX + 24, EDGE.minZ, EDGE.maxZ), slab(EDGE.minX - 24, EDGE.maxX + 24, EDGE.maxZ, EDGE.maxZ + 9));
-  root.add(road, new THREE.Mesh(merge(pavements), paving));
+  const footpaths = new THREE.Mesh(pack(merge(pavements)), paving);
+  // The ground is mostly hidden, so it is drawn after everything standing on it
+  road.renderOrder = footpaths.renderOrder = 1;
+  root.add(road, footpaths);
 
   /** One square of the picture of things set into the ground, lying flat. */
   const fitting = (n: number, w: number, d: number, x: number, z: number, y = 0.012, turn = 0) => details.push(crop(new THREE.PlaneGeometry(w, d), n / 4 + 0.001, 0, 0.248, 1).rotateX(-Math.PI / 2).rotateY(turn).translate(x, y, z));
@@ -398,6 +408,7 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     shadows.push(shadow(0.7, 0.7, x, z, 0.18));
     [3.3, 2.7].forEach((y, k) => lamps.setMatrixAt(n * 2 + k, seat.makeTranslation(x - fx * 0.15, y, z - fz * 0.15)));
   });
+  let frames = 0;
   const shown = new Int8Array(posts.length).fill(-1);
   const colors = { red: new THREE.Color(6, 0.42, 0.24), green: new THREE.Color(0.3, 5, 2.2), off: new THREE.Color(0.05, 0.05, 0.05) };
   // A soft glow in front of whichever is lit, so signals stand out from the shops behind them
@@ -429,18 +440,36 @@ export function buildCity(scene: THREE.Scene, place: Place) {
 
   const landmarks = buildLandmarks(root, place, { props, lit, rooms, shadows });
 
+  /** Which side of which block something belongs to, and whether it is up among the roofs. */
+  const areaOf = ({ x, y, z }: THREE.Vector3) => {
+    const b = blocks.findIndex((b) => x > b.minX - HALF && x < b.maxX + HALF && z > b.minZ - HALF && z < b.maxZ + HALF);
+    if (b < 0) return `${Math.floor(x / 60)} ${Math.floor(z / 60)}`;
+    const { minX, maxX, minZ, maxZ } = blocks[b], sides = [x - minX, maxX - x, z - minZ, maxZ - z];
+    return `${b} ${sides.indexOf(Math.min(...sides))} ${y > LOWEST}`;
+  };
+  const parted: THREE.Mesh[] = [];
+  const divide = (parts: THREE.BufferGeometry[], material: THREE.Material) => parted.push(...spread(parts, material, areaOf));
   for (const style of STYLES) {
     const facing = scan(`walls-${style}-facing`, "rgb(128,128,255)", { color: false });
     const material = city({
       map: scan(`walls-${style}`, "#c9c6be"), normalMap: facing, roughnessMap: facing, emissiveMap: scan(`walls-${style}-glow`, "#000"), emissive: 0xffffff, emissiveIntensity: 0.6, vertexColors: true,
     }, { aged: 0.3, packed: "front" });
-    root.add(...spread(walls[style], material));
+    divide(walls[style], material);
   }
   const inside = scan("shops", "#8a7c66"), { map, glow } = shopNames();
+  divide(rooms, new THREE.MeshBasicMaterial({ map: inside, vertexColors: true }));
+  divide(signs, signMaterial);
+  divide(props, mats.fixed);
+  divide(concrete, mats.concrete);
+  const extents = parted.map((mesh) => {
+    mesh.frustumCulled = false;
+    mesh.geometry.computeBoundingBox();
+    return mesh.geometry.boundingBox!;
+  });
   root.add(
-    ...spread(rooms, new THREE.MeshBasicMaterial({ map: inside, vertexColors: true })),
+    ...parted,
     new THREE.Mesh(merge(names), city({ map, emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: 0.62, vertexColors: true, roughness: 0.45 })),
-    ...spread(signs, signMaterial), ...spread(props, mats.fixed), ...spread(concrete, mats.concrete), new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(shadows), mats.shadow),
+    new THREE.Mesh(merge(lit), mats.lit), new THREE.Mesh(merge(shadows), mats.shadow),
   );
   if (shutters.length) root.add(new THREE.Mesh(merge(shutters), city({ map: inside, emissiveMap: inside, emissive: 0xffffff, emissiveIntensity: 0.05, vertexColors: true, roughness: 0.6 }, { aged: 0.3 })));
   lights.texture.needsUpdate = true;
@@ -463,8 +492,25 @@ export function buildCity(scene: THREE.Scene, place: Place) {
     for (const y of [0.7, 1.2]) props.push(box(stops[7].x - 9 - EDGE.minX + 20, 0.06, 0.06, (EDGE.minX - 20 + stops[7].x - 9) / 2, y, EDGE.maxZ + 8.6, 0x9aa7a4), box(EDGE.maxX + 20 - stops[7].x - 9, 0.06, 0.06, (EDGE.maxX + 20 + stops[7].x + 9) / 2, y, EDGE.maxZ + 8.6, 0x9aa7a4));
   }
 
+  /** The buildings of each block, which close it off up to the height of the lowest. A landmark with no building leaves a gap, which splits the block in two. Walls have no backs, so neither half hides anything from someone who could look in through the gap. */
+  const solids = blocks.flatMap((b): Solid[] => {
+    const spare = PAVEMENT + 1.5, x = (b.minX + b.maxX) / 2, z = (b.minZ + b.maxZ) / 2;
+    const gaps = (["n", "s", "e", "w"] as const).filter((side) => gapsFor(b, side).length);
+    const whole = new THREE.Box3(new THREE.Vector3(b.minX + spare, -1, b.minZ + spare), new THREE.Vector3(b.maxX - spare, !kowloon && b.j < 2 ? SHOP + 3 * FLOOR : LOWEST, b.maxZ - spare));
+    if (!gaps.length) return [{ box: whole }];
+    if (gaps.length > 1) return [];
+    const [first, second] = [whole.clone(), whole.clone()];
+    if (NORMALS[gaps[0]][0]) {
+      [first.max.z, second.min.z] = [z - 11, z + 11];
+      return [{ box: first, from: (_, at) => at < z - 11 }, { box: second, from: (_, at) => at > z + 11 }];
+    }
+    [first.max.x, second.min.x] = [x - 11, x + 11];
+    return [{ box: first, from: (at) => at < x - 11 }, { box: second, from: (at) => at > x + 11 }];
+  });
+
   return {
     landmarks,
+    solids,
     /** Frees everything that belongs only to this place. */
     dispose() {
       root.removeFromParent();
@@ -475,13 +521,19 @@ export function buildCity(scene: THREE.Scene, place: Place) {
         }
         if (!(object instanceof THREE.Mesh)) return;
         object.geometry.dispose();
+        if (object instanceof THREE.InstancedMesh) object.dispose();
         const material = object.material as THREE.MeshStandardMaterial;
-        if (isShared(material)) return;
-        for (const map of [material.map, material.emissiveMap]) if (!map?.userData.scan) map?.dispose();
-        material.dispose();
+        if (isShared(material) || material === signMaterial) return;
+        for (const map of [material.map, material.emissiveMap]) if (!map?.userData.shared) map?.dispose();
+        retired.add(material);
       });
     },
-    update(time: number) {
+    update(time: number, sight: Sight) {
+      if (++frames === 3) {
+        for (const material of retired) material.dispose();
+        retired.clear();
+      }
+      parted.forEach((mesh, n) => { mesh.visible = sight.sees(extents[n]); });
       let changed = false;
       posts.forEach(({ i, j, dir }, n) => {
         const green = Number(greenAt(place, i, j, dir, time));

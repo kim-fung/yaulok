@@ -183,6 +183,7 @@ let picture: THREE.Texture | undefined;
 /** Number plates and signs catch the light, so they glow a little. */
 export const decalMaterial = () => {
   picture ??= decals();
+  picture.userData.shared = true;
   return laid(city({ map: picture, vertexColors: true, roughness: 0.4, emissive: 0xffffff, emissiveMap: picture, emissiveIntensity: 0.22 }, { glow: 0.6 }));
 };
 /** A flat picture facing +z, from the sheet of lettering. */

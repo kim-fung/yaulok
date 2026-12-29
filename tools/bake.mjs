@@ -26,12 +26,12 @@ if (process.argv.includes("--fetch")) await Promise.all([
 ]);
 
 // Then open /tools/bake.html on the dev server while this is running, and it saves whatever that page sends
-await mkdir(out, { recursive: true });
+await mkdir(new URL("small/", out), { recursive: true });
 createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", "*");
   response.setHeader("Access-Control-Allow-Headers", "*");
   const name = request.url.slice(1);
-  if (request.method === "POST" && /^([\w-]+\.webp|(relief|signs)\.json)$/.test(name)) {
+  if (request.method === "POST" && /^((small\/)?[\w-]+\.webp|(relief|signs)\.json)$/.test(name)) {
     const parts = [];
     for await (const part of request) parts.push(part);
     await writeFile(new URL(name, name.endsWith("json") ? new URL("../src/", import.meta.url) : out), Buffer.concat(parts));

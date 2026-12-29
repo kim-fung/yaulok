@@ -59,10 +59,11 @@ Vehicles, people and landmarks are built in code. Shops, building fronts and tre
 - `src/bot.ts`: the automatic driver, used by the tests and the title screen
 - `src/city.ts`, `src/hills.ts`, `src/landmarks.ts`, `src/bodies.ts`, `src/vehicles.ts` and `src/people.ts`: everything you see
 - `src/materials.ts`, `src/scans.ts`, `src/stage.ts` and `src/shading.ts`: surfaces, light, rain and wet reflections
+- `src/sight.ts` and `src/pace.ts`: what keeps it smooth, by leaving out what buildings hide and choosing how sharp to draw
 - `src/sound.ts` and `src/music.ts`: engine, alarms, shouts and music
 - `src/map.ts` and `src/main.ts`: the map, display, controls and game loop
 
-To remake the pictures, run `node tools/bake.mjs --fetch` and `npm run dev`, open `/tools/bake.html` and call `bake(name)` in the console for each job in `tools/bake.ts`.
+To remake the pictures, run `node tools/bake.mjs --fetch` and `npm run dev`, open `/tools/bake.html` and call `bake(name)` in the console for each job in `tools/bake.ts`. Run `bake("phones")` last, which makes the smaller copies that phones use.
 
 The scanned surfaces, skies, trees and air conditioners are from [Poly Haven](https://polyhaven.com), which gives them away under CC0. The lettering on the signs uses open fonts from [Google Fonts](https://fonts.google.com), under the SIL Open Font License: Yuji Boku, Potta One, Reggae One, Dela Gothic One, M PLUS Rounded 1c, Zen Antique, LXGW WenKai TC, Lobster and Bebas Neue.
 

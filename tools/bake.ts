@@ -326,7 +326,25 @@ async function walls() {
   return notes;
 }
 
-const jobs = {  scans: async () => [
+/** Copies of the finished pictures for phones, with the large ones at half the size. Run this after any other job. */
+async function phones() {
+  const notes = [];
+  for (const path of Object.keys(import.meta.glob("../public/scans/*.webp"))) {
+    const name = path.slice(path.lastIndexOf("/") + 1, -5);
+    // Skies are used at full size
+    if (/^(sky|around)-/.test(name)) continue;
+    const image = new Image();
+    image.src = `/scans/${name}.webp?${Date.now()}`;
+    await image.decode();
+    const share = image.naturalWidth < 1024 ? 1 : 0.5, { element, ctx } = canvas(image.naturalWidth * share, image.naturalHeight * share);
+    ctx.drawImage(image, 0, 0, element.width, element.height);
+    notes.push(await send(`small/${name}`, element, name.startsWith("signs") ? 0.98 : 0.95));
+  }
+  return notes;
+}
+
+const jobs = {
+  scans: async () => [
     await scan("asphalt_04", "asphalt", { color: 0.35, bright: 0.62, contrast: 1.25 }),
     await scan("square_concrete_pavers", "paving", { color: 0.22, bright: 1.15 }),
     await scan("painted_plaster_wall", "plaster", { color: 0.3, bright: 1.1, contrast: 1.5 }),
@@ -338,7 +356,7 @@ const jobs = {  scans: async () => [
     await sky("industrial_sunset_02_puresky", "sky-dusk"), await sky("evening_road_01_puresky", "sky-dawn"), await sky("overcast_soil_puresky", "sky-cloud"),
     await surroundings("cobblestone_street_night", "around-night"), await surroundings("festival_island_dusk", "around-dusk"), await surroundings("venice_dawn_1", "around-dawn"),
   ],
-  trees, cooler, shops, walls,
+  trees, cooler, shops, walls, phones,
   signs: async () => {
     const { paint, light, list } = await signs();
     const notes = [await send("signs", paint, 0.86), await send("signs-light", light, 0.9)];

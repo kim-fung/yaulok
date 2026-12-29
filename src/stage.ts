@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { daylight, mats, soaking } from "./materials.ts";
+import { Pace } from "./pace.ts";
 import type { Time, Weather } from "./shift.ts";
 import { scan } from "./scans.ts";
+import type { Pass } from "three/addons/postprocessing/Pass.js";
 import { FinishPass, Glow, Reflections, SoftShading } from "./shading.ts";
 import { setSigns } from "./signs.ts";
 
@@ -25,8 +28,8 @@ const CLOUDED: Record<Time, { shown: number; haze: number }> = { night: { shown:
 const WEATHER: Record<Weather, { rain: number; wet: number; reach: number }> = {
   clear: { rain: 0, wet: 0.05, reach: 1.25 }, rain: { rain: 0.5, wet: 1, reach: 1 }, mist: { rain: 0, wet: 0.45, reach: 0.36 }, storm: { rain: 1, wet: 1.15, reach: 0.72 },
 };
-/** From best to fastest: the sharpest pixel ratio, and whether to use the finishing effects. */
-const LEVELS = [{ ratio: 1.5, effects: true }, { ratio: 1, effects: true }, { ratio: 0.75, effects: true }, { ratio: 1, effects: false }];
+/** From best to fastest, how sharp the picture is. After these comes one without the finishing effects. */
+const RATIOS = [1.5, 1.25, 1, 0.85, 0.75];
 
 function createRain() {
   const count = 3000;
@@ -73,7 +76,7 @@ function createSky() {
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
     uniforms: { map: { value: null as THREE.Texture | null }, turn: { value: 0 }, shown: { value: new THREE.Color() }, haze: { value: new THREE.Color() }, thick: { value: 0 } },
-    vertexShader: "varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    vertexShader: "varying vec3 way; void main() { way = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }",
     fragmentShader: `
       varying vec3 way;
       uniform sampler2D map;
@@ -86,13 +89,12 @@ function createSky() {
         // The camera's film flattened the brightest parts, so this gives them back
         sky *= 1.0 + 1.6 * pow(max(sky.r, max(sky.g, sky.b)), 6.0);
         gl_FragColor = vec4(mix(haze, sky * shown, smoothstep(0.0, 0.16 + thick, up + 0.02) * (1.0 - thick * 0.6)), 1.0);
-        // These only act when drawing straight to the screen, at the lowest quality
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
       }`,
   });
   const sky = new THREE.Mesh(geometry, material);
   sky.frustumCulled = false;
+  // Behind everything and drawn after it, so only what shows is worked out
+  sky.renderOrder = 2;
   return sky;
 }
 
@@ -121,7 +123,6 @@ export class Stage {
   private composer: EffectComposer;
   private rain = createRain();
   private sky = createSky();
-  private level = 0;
   private fog = new THREE.Fog(0, 70, 460);
   private surroundings = new Map<string, THREE.Texture>();
   private around = "";
@@ -132,12 +133,20 @@ export class Stage {
   private mirrored = 1;
   private falling = 0;
   private flash = 0;
-  private slow = 0;
   private indoors = 0;
-  private settled = 0;
+  /** The ratios that this screen can tell apart. */
+  private ratios = [1];
+  private pace: Pace;
+  private finishing: Pass[];
+  private plain = new OutputPass();
 
-  constructor(canvas: HTMLCanvasElement) {
-    const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" }));
+  constructor(canvas: HTMLCanvasElement, level = 0) {
+    this.measure();
+    this.pace = new Pace(this.ratios.length + 1, level);
+    // Everything is drawn into the composer's picture first, which has smooth edges of its own
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, powerPreference: "high-performance" }));
+    // Asking whether each shader worked makes the browser stop and wait for it
+    renderer.debug.checkShaderErrors = import.meta.env.DEV;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.88;
     const { scene, camera } = this;
@@ -149,7 +158,9 @@ export class Stage {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
     this.composer = new EffectComposer(renderer, target);
     const shading = new SoftShading(camera), reflections = new Reflections(camera, shading), glow = new Glow(0.18, 0.38, 1.25);
-    for (const pass of [new RenderPass(scene, camera), shading, reflections, glow, new FinishPass(camera, shading, reflections, glow, fog)]) this.composer.addPass(pass);
+    this.finishing = [shading, reflections, glow, new FinishPass(camera, shading, reflections, glow, fog)];
+    this.plain.needsSwap = false;
+    for (const pass of [new RenderPass(scene, camera), ...this.finishing, this.plain]) this.composer.addPass(pass);
     this.resize();
   }
 
@@ -193,15 +204,28 @@ export class Stage {
     };
     const picture = scan(name, "#0c0c10", { shrink: false, mipmaps: false });
     if (picture.width > 1) show();
-    else picture.userData.arrived = show;
+    else {
+      picture.userData.arrived = show;
+      // Shaders are built differently without surroundings, so there are always some
+      this.scene.environment ??= createSurroundings(this.renderer, picture);
+    }
   }
   /** A flash of lightning, which fades by itself. */
   strike() {
     this.flash = 1;
   }
 
+  private measure() {
+    this.ratios = [...new Set(RATIOS.map((ratio) => Math.min(ratio, devicePixelRatio)))];
+  }
+
   resize() {
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, LEVELS[this.level].ratio));
+    this.measure();
+    this.pace.levels = this.ratios.length + 1;
+    const level = (this.pace.level = Math.min(this.pace.level, this.ratios.length)), effects = level < this.ratios.length;
+    for (const pass of this.finishing) pass.enabled = effects;
+    this.plain.enabled = !effects;
+    this.renderer.setPixelRatio(effects ? this.ratios[level] : Math.min(devicePixelRatio, 1));
     this.renderer.setSize(innerWidth, innerHeight, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(innerWidth, innerHeight);
@@ -209,18 +233,26 @@ export class Stage {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Uses less detail if the picture has been slow for a while. */
+  /** Uses less detail if the picture has been slow for a while. Says when it has found the right amount. */
   watch(dt: number) {
-    this.settled += dt;
-    if (this.settled < 3) return;
-    this.slow = Math.max(0, this.slow + (dt > 1 / 38 ? Math.min(dt, 0.25) : -dt * 0.7));
-    if (this.slow < 1.5 || this.level === LEVELS.length - 1) return;
-    this.level++;
-    this.slow = this.settled = 0;
-    this.resize();
+    if (this.pace.watch(dt)) this.resize();
+    return this.pace.settled;
   }
 
-  get quality() { return this.level; }
+  /** Ignores how long the last few frames took. */
+  rest() {
+    this.pace.rest();
+  }
+
+  get quality() { return this.pace.level; }
+
+  /** Builds every shader before any are needed, without holding up the page. */
+  async warm() {
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    const built = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    await Promise.race([built, new Promise((done) => setTimeout(done, 5000))]);
+  }
 
   render(time: number, vx: number, vz: number, sheltered = false, dt = 0) {
     this.rain.visible = this.falling > 0 && !sheltered;
@@ -235,7 +267,6 @@ export class Stage {
     uniforms.middle.value.copy(this.camera.position);
     uniforms.motion.value.set(vx, 0, vz);
     this.sky.position.copy(this.camera.position);
-    if (LEVELS[this.level].effects) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    this.composer.render();
   }
 }

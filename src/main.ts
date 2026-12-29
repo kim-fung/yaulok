@@ -8,6 +8,7 @@ import { Radio } from "./radio.ts";
 import { HILLS_FROM, PARTS, TRIMS, bank, buyPart, fit, load, partPrice, store, trim, type PartId, type TrimKind } from "./save.ts";
 import { TIMES, WEATHERS, dailyShift, dateKey, firstShift, newShift, type Shift } from "./shift.ts";
 import { FINE, FULL_BONUS, SEATS, SHOUT_TIME, Sim, rank, type Input, type SimEvent } from "./sim.ts";
+import { Sight } from "./sight.ts";
 import { Sound } from "./sound.ts";
 import { Stage } from "./stage.ts";
 import { regular, waiting } from "./stories.ts";
@@ -25,17 +26,6 @@ const panel = $("panel");
 const hud = $("hud");
 const labels = $("labels");
 
-function createStage() {
-  try {
-    return new Stage(view);
-  } catch (error) {
-    panel.innerHTML = `<div class="card"><h1>This browser can't draw the city</h1><p>Yau Lok needs WebGL. Try turning on hardware acceleration, or use another browser.</p></div>`;
-    throw error;
-  }
-}
-
-const stage = createStage();
-const { scene, camera } = stage;
 const disk = (() => {
   try {
     return window.localStorage;
@@ -44,6 +34,19 @@ const disk = (() => {
     return undefined;
   }
 })();
+const DETAIL = "yaulok-detail";
+function createStage() {
+  try {
+    // Starts a little better than last time, in case that was a bad day
+    return new Stage(view, (Number(disk?.getItem(DETAIL)) || 0) - 1);
+  } catch (error) {
+    panel.innerHTML = `<div class="card"><h1>This browser can't draw the city</h1><p>Yau Lok needs WebGL. Try turning on hardware acceleration, or use another browser.</p></div>`;
+    throw error;
+  }
+}
+
+const stage = createStage();
+const { scene, camera } = stage;
 const save = load(disk);
 const randomSeed = () => Math.floor(Math.random() * 1e9);
 let shift: Shift = firstShift(randomSeed());
@@ -55,7 +58,7 @@ people.populate(place);
 const check = speedCheck();
 scene.add(check.group);
 const sound = new Sound();
-const map = new StreetMap($<HTMLCanvasElement>("map"));
+const map = new StreetMap($<HTMLCanvasElement>("map"), () => measure());
 const speedCanvas = $("speed").querySelector("canvas")!;
 $("pips").innerHTML = "<i></i>".repeat(SEATS);
 const pips = [...$("pips").children];
@@ -653,16 +656,17 @@ function aimCamera(dt: number) {
 }
 
 let nextStrike = 0;
-const middle = new THREE.Vector3(), sight = new THREE.Frustum(), toScreen = new THREE.Matrix4();
+const middle = new THREE.Vector3(), sight = new Sight();
 function draw(dt: number) {
   aimCamera(dt);
   middle.set(sim.bus.x, 0, sim.bus.z);
   bus.update(sim, input.brake > 0 || sim.speed < 0.2, clock, dt);
-  // Nobody out of sight needs drawing
-  sight.setFromProjectionMatrix(toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  // Nothing out of sight needs drawing
+  sight.solids = city.solids;
+  sight.aim(camera);
   cars.update(sim.traffic.cars, clock, sight);
   people.update(sim.groups, middle, clock, dt, sight);
-  city.update(sim.time);
+  city.update(sim.time, sight);
   const wanted = sim.wanted();
   city.landmarks.forEach((landmark, i) => landmark.update(playing ? wanted[i] : 0, clock));
   check.group.visible = Boolean(sim.police);
@@ -670,8 +674,8 @@ function draw(dt: number) {
     const { x, z, nx, nz } = sim.police.spot;
     check.group.position.set(x, 0.12, z);
     check.group.rotation.y = Math.atan2(nx, nz);
-    check.update(clock);
   }
+  check.update(clock);
   if (playing && shift.weather === "storm" && clock > nextStrike) {
     nextStrike = clock + 14 + Math.random() * 16;
     if (!still.matches) stage.strike();
@@ -680,20 +684,29 @@ function draw(dt: number) {
   stage.render(clock, sim.bus.vx, sim.bus.vz, place.inTunnel(camera.position.x, camera.position.z), dt);
 }
 
+let drawn = 0;
 addEventListener("resize", () => {
   stage.resize();
+  drawn = 0;
   measure();
 });
 const timer = new THREE.Timer();
 timer.connect(document);
-stage.watch(0);
+let quality = stage.quality;
 function frame(time: number) {
   timer.update(time);
   // The first frame can be stamped earlier than the moment the page started
   const passed = Math.max(0, timer.getDelta());
   const dt = Math.min(0.05, passed);
-  stage.watch(passed);
   if (playing || driver) {
+    if (stage.watch(passed) && stage.quality !== quality) {
+      quality = stage.quality;
+      try {
+        disk?.setItem(DETAIL, String(quality));
+      } catch {
+        // Full or refused, so it finds out again next time
+      }
+    }
     clock += dt;
     spare += dt;
     while (spare >= STEP && (playing || driver)) {
@@ -709,14 +722,21 @@ function frame(time: number) {
     }
     draw(dt);
     if (playing) drawHud();
-  } else draw(0);
+  } else {
+    stage.rest();
+    // Nothing moves while paused, so phones can cool down
+    if (time - drawn < 120) return;
+    drawn = time;
+    draw(0);
+  }
 }
 title();
 requestAnimationFrame(() => document.body.classList.add("ready"));
 sound.setMusic(save.music);
-(function loop(time: number) {
+const loop = (time: number) => {
   frame(time);
   requestAnimationFrame(loop);
-})(performance.now());
+};
+stage.warm().finally(() => requestAnimationFrame(loop));
 
-if (import.meta.env.DEV) Object.assign(window, { yaulok: { get sim() { return sim; }, get quality() { return stage.quality; }, save, start, garage, dateKey, auto(on: boolean) { driver = on ? new Driver() : undefined; }, stage } });
+if (import.meta.env.DEV) Object.assign(window, { yaulok: { get sim() { return sim; }, get quality() { return stage.quality; }, save, start, garage, dateKey, auto(on: boolean) { driver = on ? new Driver() : undefined; }, stage, sight, redraw: () => draw(0), look(x: number, z: number, heading: number) { Object.assign(sim.bus, { x, z, heading }); snap = true; } } });

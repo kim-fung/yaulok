@@ -55,7 +55,9 @@ export const lights = new LightMap();
 export const soaking = { value: 1 };
 /** How light it is, from night at 0 to day at 1. */
 export const daylight = { value: 0 };
-const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, soaking };
+/** The flashing lamp of a speed check. A real light would have every material rebuilt whenever it came or went. */
+export const siren = { at: { value: new THREE.Vector3() }, tint: { value: new THREE.Color(0, 0, 0) } };
+const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, soaking, siren: siren.at, sirenTint: siren.tint };
 
 /** As wet as can be whatever the weather, for the sea and lakes. */
 const WATER = 9;
@@ -80,13 +82,15 @@ interface Finish {
 }
 
 const { normal_fragment_maps, roughnessmap_fragment, color_fragment } = THREE.ShaderChunk;
-const PACKED_BUMPS = normal_fragment_maps.replace("texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;", `texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+const PACKED_BUMPS = normal_fragment_maps.replace("texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;", `bumpy.xyz * 2.0 - 1.0;
   mapN.z = sqrt(max(1.0 - dot(mapN.xy, mapN.xy), 0.04));`);
+// One picture holds both bumps and roughness, so it is looked up once, along with the colour
+const SHARED_ROUGHNESS = roughnessmap_fragment.replace("texture2D( roughnessMap, vRoughnessMapUv )", "bumpy");
 const PACKED_ROUGHNESS = {
-  scan: roughnessmap_fragment.replace("texelRoughness.g", "texelRoughness.b"),
-  front: roughnessmap_fragment.replace("roughnessFactor *= texelRoughness.g", "roughnessFactor = mix(0.09, 0.86, smoothstep(0.05, 0.5, texelRoughness.b))"),
+  scan: SHARED_ROUGHNESS.replace("texelRoughness.g", "texelRoughness.b"),
+  front: SHARED_ROUGHNESS.replace("roughnessFactor *= texelRoughness.g", "roughnessFactor = mix(0.09, 0.86, smoothstep(0.05, 0.5, texelRoughness.b))"),
 };
-const PAINTED = color_fragment.replace("diffuseColor *= vColor;", "diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, smoothstep(0.62, 0.9, texture2D(roughnessMap, vRoughnessMapUv).b));");
+const PAINTED = color_fragment.replace("diffuseColor *= vColor;", "diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, smoothstep(0.62, 0.9, bumpy.b));");
 
 /**
  * Standard material that also picks up light from nearby signs. Its transparency
@@ -115,6 +119,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
         uniform sampler2D lightMapTop;
         uniform vec4 lightArea;
         uniform float wetness, glowAmount, soaking, aged, worn;
+        uniform vec3 siren, sirenTint;
         float dots(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
           p += dot(p, p + 45.32);
@@ -125,8 +130,9 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(dots(i), dots(i + vec2(1, 0)), f.x), mix(dots(i + vec2(0, 1)), dots(i + vec2(1, 1)), f.x), f.y);
         }`)
-      .replace("#include <color_fragment>", `${packed === "front" ? PAINTED : color_fragment}
-        if (worn > 0.0 && length(vViewPosition) < 70.0 && patches(vPlace.xz * 9.0) * 0.45 + patches(vPlace.xz * 31.0) * 0.55 < worn) discard;
+      .replace("#include <color_fragment>", `${packed ? "vec4 bumpy = texture2D(normalMap, vNormalMapUv);" : ""}
+        ${packed === "front" ? PAINTED : color_fragment}
+        ${worn ? "if (length(vViewPosition) < 70.0 && patches(vPlace.xz * 9.0) * 0.45 + patches(vPlace.xz * 31.0) * 0.55 < worn) discard;" : ""}
         if (aged > 0.0) {
           vec2 spot = abs(vUp) > 0.7 ? vPlace.xz : vec2(vPlace.x + vPlace.z, vPlace.y);
           diffuseColor.rgb *= 1.0 + aged * (patches(spot * 0.13) * 0.8 + patches(spot * 0.71 + 7.0) * 0.8 + patches(spot * 3.3) * 0.4 - 1.0);
@@ -146,6 +152,16 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
         totalEmissiveRadiance += diffuseColor.rgb * spill * glowAmount * 1.9 * exp(-max(vPlace.y - 1.0, 0.0) / 9.0);`)
       .replace("#include <fog_fragment>", `#include <fog_fragment>
         gl_FragColor.a += soaked * mix(0.4, 1.0, puddle);`);
+    shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", `#include <lights_fragment_begin>
+      if (sirenTint.r > 0.0) {
+        vec3 toSiren = siren - vPlace;
+        float away = length(toSiren);
+        if (away < 26.0) {
+          directLight.color = sirenTint * getDistanceAttenuation(away, 26.0, 1.6);
+          directLight.direction = normalize((viewMatrix * vec4(toSiren, 0.0)).xyz);
+          RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+        }
+      }`);
     if (driven) {
       shader.vertexShader = shader.vertexShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;").replace("vec4 placed =", "vBody = transformed;\nvec4 placed =");
       shader.fragmentShader = shader.fragmentShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;").replace("float soaked =", `
@@ -176,7 +192,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
     // Still water has no bumps
     if (packed === "scan") shader.fragmentShader = shader.fragmentShader.replace("mapN.xy *= normalScale;", "mapN.xy *= normalScale * (wetness > 8.0 ? 1.0 : 1.0 - puddle * min(soaked, 1.0));");
   };
-  material.customProgramCacheKey = () => `city-${packed}-${card}-${wet === WATER}-${driven}-${lamplit}`;
+  material.customProgramCacheKey = () => `city-${packed}-${card}-${wet === WATER}-${driven}-${lamplit}-${worn > 0}`;
   return material;
 }
 /** The sea and lakes, with ripples that break up what they reflect. */
@@ -217,11 +233,14 @@ export function laid<T extends THREE.Material>(material: T): T {
 
 /** Gives a shape one flat colour, and a UV on the plain corner of the building textures. */
 export function paint(geometry: THREE.BufferGeometry, color: THREE.ColorRepresentation, keepUv = false) {
-  const g = geometry.index ? geometry.toNonIndexed() : geometry;
-  const { count } = g.attributes.position;
-  const c = new THREE.Color(color);
+  const g = geometry, { count } = g.attributes.position;
+  const { r, g: green, b } = new THREE.Color(color);
   const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) colors.set([c.r, c.g, c.b], i * 3);
+  for (let i = 0; i < colors.length; i += 3) {
+    colors[i] = r;
+    colors[i + 1] = green;
+    colors[i + 2] = b;
+  }
   g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   if (!keepUv) g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count * 2).fill(0.004), 2));
   return g;
@@ -236,28 +255,72 @@ export const tube = (radius: number, height: number, x: number, y: number, z: nu
 export const ball = (radius: number, x: number, y: number, z: number, color: THREE.ColorRepresentation, detail = 6) =>
   paint(new THREE.SphereGeometry(radius, detail + 2, detail).translate(x, y, z), color);
 
-export const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts);
+/** Shares each corner between the triangles that meet there, so that it is only worked out once. */
+function weld(geometry: THREE.BufferGeometry) {
+  const attributes = Object.values(geometry.attributes) as THREE.BufferAttribute[], { count } = geometry.attributes.position;
+  const columns = attributes.map(({ array, itemSize }) => ({ words: new Uint32Array(array.buffer, array.byteOffset, array.length), itemSize }));
+  // Zero can be written with or without a minus sign
+  const plain = (word: number) => (word === 0x80000000 ? 0 : word);
+  const same = (a: number, b: number) => columns.every(({ words, itemSize }) => {
+    for (let k = 0; k < itemSize; k++) if (plain(words[a * itemSize + k]) !== plain(words[b * itemSize + k])) return false;
+    return true;
+  });
+  const size = 2 ** Math.ceil(Math.log2(count * 2)), table = new Int32Array(size).fill(-1), index = new Array<number>(count), kept: number[] = [];
+  for (let i = 0; i < count; i++) {
+    let hash = 0;
+    for (const { words, itemSize } of columns) for (let k = 0; k < itemSize; k++) hash = Math.imul(hash ^ plain(words[i * itemSize + k]), 0x01000193) ^ (hash >>> 15);
+    let slot = (hash ^ (hash >>> 13)) & (size - 1);
+    while (table[slot] >= 0 && !same(kept[table[slot]], i)) slot = (slot + 1) & (size - 1);
+    if (table[slot] < 0) table[slot] = kept.push(i) - 1;
+    index[i] = table[slot];
+  }
+  const welded = new THREE.BufferGeometry().setIndex(index);
+  for (const [name, attribute] of Object.entries(geometry.attributes)) {
+    const { array, itemSize } = attribute as THREE.BufferAttribute, short = new Float32Array(kept.length * itemSize);
+    kept.forEach((from, to) => { for (let k = 0; k < itemSize; k++) short[to * itemSize + k] = array[from * itemSize + k]; });
+    welded.setAttribute(name, new THREE.BufferAttribute(short, itemSize));
+  }
+  return welded;
+}
+
+export const merge = (parts: THREE.BufferGeometry[]) => mergeGeometries(parts.map((part) => (part.index ? part : weld(part))));
+
+/** Stores a finished shape in half the space. Leave out UVs if nothing is printed on it. */
+export function pack(geometry: THREE.BufferGeometry, printed = true) {
+  const { normal, color } = geometry.attributes;
+  // Three numbers, padded to four since graphics chips read them that way
+  const small = (from: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, to: Int8Array | Uint16Array, most: number) => {
+    for (let i = 0; i < from.count; i++) for (let k = 0; k < 3; k++) to[i * 4 + k] = Math.round(from.getComponent(i, k) * most);
+    return new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(to, 4), 3, 0, true);
+  };
+  if (normal) geometry.setAttribute("normal", small(normal, new Int8Array(normal.count * 4), 127));
+  // Lamps are brighter than white, which this can't hold
+  if (color && (color.array as Float32Array).every((v) => v <= 1)) geometry.setAttribute("color", small(color, new Uint16Array(color.count * 4), 65535));
+  if (!printed) geometry.deleteAttribute("uv");
+  return geometry;
+}
 
 /** Joins shapes from all over a place into one mesh for each area, so those out of view cost nothing. */
-export function spread(parts: THREE.BufferGeometry[], material: THREE.Material, size = 100) {
+export function spread(parts: THREE.BufferGeometry[], material: THREE.Material, areaOf: (middle: THREE.Vector3) => string) {
   const areas = new Map<string, THREE.BufferGeometry[]>(), middle = new THREE.Vector3();
   for (const part of parts) {
     part.computeBoundingBox();
     part.boundingBox!.getCenter(middle);
-    const area = `${Math.floor(middle.x / size)} ${Math.floor(middle.z / size)}`;
+    const area = areaOf(middle);
     if (!areas.has(area)) areas.set(area, []);
     areas.get(area)!.push(part);
   }
-  return [...areas.values()].map((near) => new THREE.Mesh(merge(near), material));
+  const printed = !("map" in material) || Boolean(material.map);
+  return [...areas.values()].map((near) => new THREE.Mesh(pack(merge(near), printed), material));
 }
 
-const bounds = new THREE.Sphere();
-/** Whether something this big, standing here, could be in the picture. */
-export const inView = (view: THREE.Frustum, x: number, z: number, radius: number) => {
-  bounds.center.set(x, radius * 0.4, z);
-  bounds.radius = radius;
-  return view.intersectsSphere(bounds);
-};
+/** Passes on just the first few of a list of moving things to the graphics chip. */
+export function sendOnly(attribute: THREE.InstancedBufferAttribute, count: number) {
+  attribute.clearUpdateRanges();
+  if (!count) return;
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
 
 /** Points a shape's picture at one part of a larger picture. */
 export function crop(geometry: THREE.BufferGeometry, u: number, v: number, w: number, h: number) {

@@ -2,21 +2,14 @@ import * as THREE from "three";
 
 /** Phones have less memory for pictures, and smaller screens to show them on. */
 const small = matchMedia("(pointer: coarse)").matches;
-const loading = new Map<string, Promise<HTMLImageElement | HTMLCanvasElement>>();
+const loading = new Map<string, Promise<HTMLImageElement>>();
 
 function fetchPicture(name: string, shrink: boolean) {
   let found = loading.get(name);
   if (!found) {
     const image = new Image();
-    image.src = `${import.meta.env.BASE_URL}scans/${name}.webp`;
-    found = image.decode().then(() => {
-      if (!small || !shrink || image.naturalWidth < 1024) return image;
-      const canvas = document.createElement("canvas");
-      canvas.width = image.naturalWidth / 2;
-      canvas.height = image.naturalHeight / 2;
-      canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
-      return canvas;
-    });
+    image.src = `${import.meta.env.BASE_URL}scans/${small && shrink ? "small/" : ""}${name}.webp`;
+    found = image.decode().then(() => image);
     loading.set(name, found);
   }
   return found;
@@ -43,7 +36,7 @@ export function scan(name: string, tone: string, { color = true, shrink = true, 
   texture.generateMipmaps = mipmaps;
   if (!mipmaps) texture.minFilter = THREE.LinearFilter;
   texture.needsUpdate = true;
-  texture.userData.scan = true;
+  texture.userData.shared = true;
   textures.set(name, texture);
   const waiting = texture;
   fetchPicture(name, shrink).then((image) => {

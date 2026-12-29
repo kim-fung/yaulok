@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { CREAM, DOOR, DRESSED, RED, decalMaterial, decker, doorLeaf, minibus, sedan, soft, van, type Look, type Parts } from "./bodies.ts";
-import { ball, box, city, daylight, inView, mats, merge, paint, shadow, tube } from "./materials.ts";
+import { ball, box, city, daylight, mats, merge, paint, sendOnly, shadow, siren, tube } from "./materials.ts";
 import type { PlaceId } from "./plan.ts";
+import type { Sight } from "./sight.ts";
 import { SEATS, type Sim } from "./sim.ts";
 import { minibusBoard, minibusCard } from "./textures.ts";
 import { CARS, type Car, type CarKind } from "./traffic.ts";
@@ -44,6 +45,8 @@ export class Cars {
       if (kind === "car" || kind === "van") for (let i = 0; i < count; i++) meshes[1].setColorAt(i, paintOf(kind, i));
       // Made now, as there may be none in sight at first
       for (let i = 0; i < count; i++) tail.setColorAt(i, BRAKES[0]);
+      // Every part of a car is in the same place
+      for (const mesh of meshes) mesh.instanceMatrix = tail.instanceMatrix;
       this.sets.set(kind, { meshes: [...meshes, tail], tail, paint: meshes[1] });
     }
   }
@@ -56,7 +59,7 @@ export class Cars {
     }
   }
 
-  update(cars: Car[], time: number, view: THREE.Frustum) {
+  update(cars: Car[], time: number, sight: Sight) {
     const { seat } = this;
     const next = new Map<CarKind, number>(), drawn = new Map<CarKind, number>();
     for (const car of cars) {
@@ -65,22 +68,23 @@ export class Cars {
       const n = next.get(car.kind) ?? 0, i = drawn.get(car.kind) ?? 0;
       next.set(car.kind, n + 1);
       // Big enough to include the light it throws ahead
-      if (!inView(view, car.x, car.z, 18)) continue;
+      if (!sight.seesNear(car.x, car.z, 18)) continue;
       drawn.set(car.kind, i + 1);
       seat.position.set(car.x, 0, car.z);
       seat.rotation.set(0, car.heading, car.dazed > 0 ? Math.sin(time * 30) * 0.03 * car.dazed : 0);
       seat.updateMatrix();
-      for (const mesh of set.meshes) mesh.setMatrixAt(i, seat.matrix);
+      set.tail.setMatrixAt(i, seat.matrix);
       set.tail.setColorAt(i, BRAKES[Number(car.braking)]);
       if (set.paint.instanceColor) set.paint.setColorAt(i, paintOf(car.kind, n));
     }
     for (const [kind, { meshes, tail, paint }] of this.sets) {
+      const count = drawn.get(kind) ?? 0;
       for (const mesh of meshes) {
-        mesh.count = drawn.get(kind) ?? 0;
-        mesh.instanceMatrix.needsUpdate = true;
+        mesh.count = count;
+        mesh.visible = count > 0;
       }
-      if (tail.instanceColor) tail.instanceColor.needsUpdate = true;
-      if (paint.instanceColor) paint.instanceColor.needsUpdate = true;
+      sendOnly(tail.instanceMatrix, count);
+      for (const { instanceColor } of [tail, paint]) if (instanceColor) sendOnly(instanceColor, count);
     }
   }
 }
@@ -245,18 +249,24 @@ export function speedCheck() {
     box(1.5, 0.95, 0.06, -1.9, 0.85, -0.4, 0x1a4fb0),
   ]);
   const blue = new THREE.MeshBasicMaterial(), red = new THREE.MeshBasicMaterial();
-  const light = new THREE.PointLight(0x4a7aff, 60, 26, 1.6);
-  light.position.set(-0.5, 2.4, 0.4);
-  group.add(new THREE.Mesh(bike, mats.shiny), new THREE.Mesh(box(0.2, 0.16, 0.2, -0.68, 1.62, -1, 0xffffff), blue), new THREE.Mesh(box(0.2, 0.16, 0.2, -0.42, 1.62, -1, 0xffffff), red), light);
+  const [blueLight, redLight] = [0x4a7aff, 0xff3a2a].map((color) => new THREE.Color(color).multiplyScalar(60));
+  group.add(new THREE.Mesh(bike, mats.shiny), new THREE.Mesh(box(0.2, 0.16, 0.2, -0.68, 1.62, -1, 0xffffff), blue), new THREE.Mesh(box(0.2, 0.16, 0.2, -0.42, 1.62, -1, 0xffffff), red));
   return {
     group,
+    /** Out of sight, or with its lamp flashing. */
     update(time: number) {
+      if (!group.visible) {
+        siren.tint.value.setScalar(0);
+        return;
+      }
       const on = Math.sin(time * 14) > 0;
       if (on) blue.color.setRGB(0.6, 1.4, 7);
       else blue.color.setRGB(0.02, 0.03, 0.2);
       if (on) red.color.setRGB(0.2, 0.02, 0.02);
       else red.color.setRGB(6, 0.4, 0.3);
-      light.color.set(on ? 0x4a7aff : 0xff3a2a);
+      siren.tint.value.copy(on ? blueLight : redLight);
+      group.updateMatrixWorld();
+      group.localToWorld(siren.at.value.set(-0.5, 2.4, 0.4));
     },
   };
 }

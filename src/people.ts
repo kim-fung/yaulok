@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { city, inView, mats, merge, paint } from "./materials.ts";
+import { city, mats, merge, paint, sendOnly } from "./materials.ts";
 import { PAVEMENT, seeded, type Place } from "./plan.ts";
+import type { Sight } from "./sight.ts";
 import type { Group } from "./sim.ts";
 
 const MOST = 260;
@@ -47,7 +48,7 @@ export class People {
   private seat = new THREE.Object3D();
   private limb = new THREE.Object3D();
   private matrix = new THREE.Matrix4();
-  private view = new THREE.Frustum();
+  private sight?: Sight;
   private strollers: Stroller[] = [];
   private walkers: Walker[] = [];
 
@@ -90,8 +91,8 @@ export class People {
     this.walkers.push({ from, to, t: 0, length: away ? 2.6 : 0.42, seed, away });
   }
 
-  update(groups: Group[], near: THREE.Vector3, time: number, dt: number, view: THREE.Frustum) {
-    this.view = view;
+  update(groups: Group[], near: THREE.Vector3, time: number, dt: number, sight: Sight) {
+    this.sight = sight;
     this.counts = { people: 0, limbs: 0, brolly: 0, mane: 0, bag: 0 };
     for (const s of this.strollers) {
       // Out and back along the pavement, so nobody appears or vanishes
@@ -120,14 +121,15 @@ export class People {
     const { counts } = this;
     for (const [name, mesh] of Object.entries(this.meshes)) {
       mesh.count = LIMBS.includes(name as Part) ? counts.limbs : name in counts ? counts[name as keyof typeof counts] : counts.people;
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor!.needsUpdate = true;
+      mesh.visible = mesh.count > 0;
+      sendOnly(mesh.instanceMatrix, mesh.count);
+      sendOnly(mesh.instanceColor!, mesh.count);
     }
   }
 
   private person(x: number, z: number, heading: number, seed: number, stride: number, wave: number, brolly: boolean, size = 1) {
     const { meshes, seat, limb, matrix, counts } = this;
-    if (counts.people >= MOST || !inView(this.view, x, z, 2.5)) return;
+    if (counts.people >= MOST || !this.sight?.seesNear(x, z, 2.5)) return;
     const height = (0.92 + (seed % 7) * 0.025) * size;
     seat.position.set(x, 0.16 + Math.abs(Math.sin(stride)) * 0.03, z);
     seat.rotation.set(0, heading + (stride ? 0 : ((seed * 29) % 21) / 60 - 0.17), 0);

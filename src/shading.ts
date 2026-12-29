@@ -144,6 +144,7 @@ const MIRROR = `
 const SOFTEN = `
   uniform sampler2D tMirror, tShade;
   uniform vec2 along;
+  uniform float top;
   varying vec2 vUv;
   void main() {
     float z = textureLod(tShade, vUv, 0.0).y;
@@ -152,7 +153,7 @@ const SOFTEN = `
     for (int i = -3; i <= 3; i++) {
       vec2 at = vUv + along * float(i);
       float weight = (4.0 - abs(float(i))) * max(1.0 - abs(textureLod(tShade, at, 0.0).y - z) / (0.3 + z * 0.08), 0.0);
-      sum += textureLod(tMirror, at, 0.0) * weight;
+      if (at.y < top) sum += textureLod(tMirror, at, 0.0) * weight;
       total += weight;
     }
     gl_FragColor = sum / max(total, 0.001);
@@ -231,8 +232,11 @@ export class SoftShading extends HalfPass {
 /** Mirrors the picture in wet streets and platforms. Follows the soft shading, whose distances it shares. */
 export class Reflections extends HalfPass {
   private shading: SoftShading;
+  private up = new THREE.Vector3();
+  /** How far up the picture there can be reflections, from 0 to 1. */
+  top = 1;
   private mirror = effect(MIRROR, { ...aimed(), tPicture: { value: null }, up: { value: new THREE.Vector3() } });
-  private soften = effect(SOFTEN, { tMirror: { value: null }, tShade: { value: null }, along: { value: new THREE.Vector2() } });
+  private soften = effect(SOFTEN, { top: { value: 1 }, tMirror: { value: null }, tShade: { value: null }, along: { value: new THREE.Vector2() } });
 
   constructor(camera: THREE.PerspectiveCamera, shading: SoftShading) {
     super(camera, THREE.RGBAFormat);
@@ -243,7 +247,15 @@ export class Reflections extends HalfPass {
     const { mirror, soften, targets: [result, spare] } = this;
     this.aim(mirror, picture);
     mirror.uniforms.tPicture.value = picture.texture;
-    mirror.uniforms.up.value.set(0, 1, 0).transformDirection(this.camera.matrixWorldInverse);
+    const { up, camera } = this, { lens } = mirror.uniforms;
+    mirror.uniforms.up.value.copy(up.set(0, 1, 0).transformDirection(camera.matrixWorldInverse));
+    // Wet ground is always below the horizon. Softening spreads it at most a dozen pixels further.
+    const rows = THREE.MathUtils.clamp(Math.ceil((0.5 + up.z / up.y / lens.value.y / 2) * result.height) + 14, 1, result.height);
+    this.top = soften.uniforms.top.value = rows / result.height;
+    for (const target of [result, spare]) {
+      target.scissor.set(0, 0, target.width, rows);
+      target.scissorTest = true;
+    }
     this.draw(renderer, mirror, result);
     soften.uniforms.tShade.value = this.shading.result.texture;
     // The second, wider round clears up the grain that the first one leaves
@@ -318,7 +330,7 @@ export class FinishPass extends OutputPass {
             vec2 share = mix(1.0 - part, part, offset);
             float weight = (share.x * share.y + 0.02) / (0.02 + abs(found.y - z) / z);
             sum += found.x * weight;
-            if (mirrored > 0.0) mirror += texture2D(tMirror, at) * weight;
+            if (at.y < mirrored) mirror += texture2D(tMirror, at) * weight;
             total += weight;
           }
           mirror /= total;
@@ -346,7 +358,7 @@ export class FinishPass extends OutputPass {
     uniforms.tShade.value = shading.result.texture;
     uniforms.tMirror.value = reflections.result.texture;
     uniforms.tGlow.value = glow.result;
-    uniforms.mirrored.value = reflections.enabled ? 1 : 0;
+    uniforms.mirrored.value = reflections.enabled ? reflections.top : 0;
     uniforms.range.value.set(camera.near, camera.far);
     uniforms.shadeSize.value.set(shading.result.width, shading.result.height);
     uniforms.fogRange.value.set(fog.near, fog.far);
