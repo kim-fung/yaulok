@@ -1,4 +1,5 @@
 /** Chatter from the other drivers. What they say about police, crowds and rivals is true. */
+import { the } from "./plan.ts";
 import type { Sim } from "./sim.ts";
 
 const GOSSIP = [
@@ -19,7 +20,7 @@ const MIST = ["Can't see my own mirrors in this.", "Is that a hill or a bus? It'
 const near = (sim: Sim, at: { x: number; z: number }) => {
   const { stops, landmarks } = sim.place;
   const best = stops.reduce((a, s, i) => (Math.hypot(s.x - at.x, s.z - at.z) < Math.hypot(stops[a].x - at.x, stops[a].z - at.z) ? i : a), 0);
-  return landmarks[best].name;
+  return the(landmarks[best].name);
 };
 
 export class Radio {
@@ -37,7 +38,7 @@ export class Radio {
     if (sim.police && !sim.police.caught && !this.told.has(sim.police)) {
       this.told.add(sim.police);
       this.next = sim.time + 16;
-      return `Police near the ${near(sim, sim.police.spot)}. Slow down!`;
+      return `Police near ${near(sim, sim.police.spot)}. Slow down!`;
     }
     if (sim.time < this.next) return;
     this.next = sim.time + 17 + this.random() * 9;
@@ -45,7 +46,7 @@ export class Radio {
       .sort((a, b) => b.people.length - a.people.length)[0];
     if (crowd && this.random() < 0.6) {
       this.told.add(crowd);
-      return `Big crowd waiting near the ${near(sim, crowd.spot)}. ${crowd.people.length} of them.`;
+      return `Big crowd waiting near ${near(sim, crowd.spot)}. ${crowd.people.length} of them.`;
     }
     const lines = [...GOSSIP, ...(sim.weather === "storm" ? STORM : []), ...(sim.weather === "mist" ? MIST : [])].filter((line) => !this.told.has(line));
     if (!lines.length) return;

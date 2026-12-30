@@ -3,7 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="Drive a red minibus through a neon-lit corner of Hong Kong, and stop when someone shouts." />
+    <meta name="description" content="Drive a red minibus through neon-lit Hong Kong, and pull over when someone shouts." />
+    <link rel="canonical" href="https://kim-fung.github.io/yaulok/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Yau Lok! 有落" />
+    <meta property="og:description" content="Drive a red minibus through neon-lit Hong Kong, and pull over when someone shouts." />
+    <meta property="og:url" content="https://kim-fung.github.io/yaulok/" />
+    <meta property="og:image" content="https://kim-fung.github.io/yaulok/preview.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="A red minibus with its headlights on, on a wet Kowloon street at night under neon signs" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#1b1430" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='16' fill='%23fbf7ea'/><rect y='14' x='10' width='80' height='26' rx='8' fill='%23c4161c'/><rect x='10' y='44' width='80' height='30' fill='%23222c34'/><circle cx='30' cy='82' r='10'/><circle cx='70' cy='82' r='10'/></svg>" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -16,7 +26,7 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <div id="loader" role="progressbar" aria-label="Loading Yau Lok!" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <div id="loader">
       <div class="far"><div class="street"></div></div>
       <div class="road"><div class="street"></div></div>
       <div class="lines"></div>
@@ -24,7 +34,7 @@
       <div class="rain"></div>
       <p class="name"><span lang="zh-HK">有落</span> Yau Lok!</p>
       <div class="wait-for">
-        <div id="loader-seats"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="loader-seats" role="progressbar" aria-label="Loading Yau Lok!" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <p id="loader-words">Loading</p>
         <p id="loader-failed" role="alert" hidden>The game couldn't load. Check your connection. <button type="button" onclick="location.reload()">Try again</button></p>
       </div>

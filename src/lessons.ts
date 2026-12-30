@@ -1,5 +1,5 @@
 /** What a new driver is told on their first shift: one thing at a time, for as long as it takes. */
-import { HALF } from "./plan.ts";
+import { HALF, the } from "./plan.ts";
 import type { Input, Sim } from "./sim.ts";
 
 export interface Lesson { text: string; /** Which driving button to point out. */ pad?: "go" | "brake" }
@@ -74,6 +74,6 @@ export class Lessons {
       .filter(({ count }) => count).sort((a, b) => a.away - b.away);
     if (!near) return { text: "They'll shout when they want to get off. Then stop by any kerb." };
     if (near.away < 30) return { text: "Stop in the lit bay to let them off.", pad: sim.speed > STOPPED && near.away < braking(sim.speed) + 4 ? "brake" : undefined };
-    return { text: `They want the ${landmarks[near.i].name}. Follow its label.` };
+    return { text: `They want ${the(landmarks[near.i].name)}. Follow its label.` };
   }
 }

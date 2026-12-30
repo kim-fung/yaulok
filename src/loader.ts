@@ -1,7 +1,8 @@
 /** The loading screen. Its movement is all in style.css, so that it carries on while the city is being built. */
 const root = document.getElementById("loader")!;
 const words = document.getElementById("loader-words")!;
-const seats = [...document.querySelectorAll("#loader-seats i")];
+const bar = document.getElementById("loader-seats")!;
+const seats = [...bar.children];
 /** Everything else on the page, which can't be used until the loading screen has gone. */
 const others = ["hud", "panel"].map((id) => document.getElementById(id)!);
 
@@ -23,7 +24,7 @@ export const loader = {
   fill(share: number) {
     full = Math.max(full, Math.round(share * seats.length));
     seats.forEach((seat, i) => seat.classList.toggle("on", i < full));
-    root.setAttribute("aria-valuenow", String(Math.round((full / seats.length) * 100)));
+    bar.setAttribute("aria-valuenow", String(Math.round((full / seats.length) * 100)));
   },
 
   async cover(text: string) {

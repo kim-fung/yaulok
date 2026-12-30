@@ -2,13 +2,15 @@ import * as THREE from "three";
 
 /** Phones have less memory for pictures, and smaller screens to show them on. */
 const small = matchMedia("(pointer: coarse)").matches;
+/** Changes whenever the pictures do, so that saved ones never go with newer code. Set in vite.config.ts. */
+declare const __PICTURES__: string;
 const loading = new Map<string, Promise<HTMLImageElement>>();
 
 function fetchPicture(name: string, shrink: boolean) {
   let found = loading.get(name);
   if (!found) {
     const image = new Image();
-    image.src = `${import.meta.env.BASE_URL}scans/${small && shrink ? "small/" : ""}${name}.webp`;
+    image.src = `${import.meta.env.BASE_URL}scans/${small && shrink ? "small/" : ""}${name}.webp?v=${__PICTURES__}`;
     found = image.decode().then(() => image);
     loading.set(name, found);
     const done = () => { arrived++; };

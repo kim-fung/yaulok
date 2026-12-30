@@ -4,14 +4,15 @@ import { buildCity } from "./city.ts";
 import { ADDRESS, drawCard, share, snapshot, type Result } from "./card.ts";
 import { Lessons } from "./lessons.ts";
 import { loader, painted } from "./loader.ts";
-import { Attempt, MISSIONS, STAR_PAY, aims, mission, missionShift } from "./missions.ts";
+import { Attempt, STAR_PAY, aims, mission, missionShift } from "./missions.ts";
 import { StreetMap, drawSpeed } from "./map.ts";
 import { People } from "./people.ts";
-import { PLACES, clamp, wrap, type PlaceId } from "./plan.ts";
+import { PLACES, clamp, the, wrap, type PlaceId } from "./plan.ts";
 import { Radio } from "./radio.ts";
-import { HILLS_FROM, PARTS, TRIMS, award, bank, buyPart, fit, load, partPrice, store, trim, type PartId, type TrimKind } from "./save.ts";
-import { TIMES, WEATHERS, dailyShift, dateKey, firstShift, newShift, type Shift } from "./shift.ts";
+import { award, bank, buyPart, fit, load, store, trim, type PartId } from "./save.ts";
+import { dailyShift, dateKey, firstShift, newShift, type Shift } from "./shift.ts";
 import { DOUBLE, FINE, FULL_BONUS, SEATS, SHOUT_TIME, Sim, TRIPLE, rank, type Input, type Move, type SimEvent } from "./sim.ts";
+import { NO_WEBGL, briefScreen, debriefScreen, describe, garageScreen, helpScreen, missionsScreen, money, musicLabel, newsAfter, pausedScreen, resultScreen, titleScreen } from "./screens.ts";
 import { Sight } from "./sight.ts";
 import { pictures } from "./scans.ts";
 import { Sound } from "./sound.ts";
@@ -21,7 +22,6 @@ import { Cars, Minibus, speedCheck } from "./vehicles.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const STEP = 1 / 60;
-const money = (amount: number) => `${amount < 0 ? "-" : ""}$${Math.abs(amount).toLocaleString("en")}`;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const touch = matchMedia("(hover: none) and (pointer: coarse)");
 
@@ -45,7 +45,7 @@ function createStage() {
     return new Stage(view, (Number(disk?.getItem(DETAIL)) || 0) - 1);
   } catch (error) {
     loader.uncover();
-    panel.innerHTML = `<div class="card"><h1>This browser can't draw the city</h1><p>Yau Lok! needs WebGL. Try turning on hardware acceleration, or use another browser.</p></div>`;
+    panel.innerHTML = NO_WEBGL;
     throw error;
   }
 }
@@ -221,7 +221,7 @@ function missionEvent(event: SimEvent, goal: string) {
       return true;
     case "late":
       sound.bad();
-      say("Too slow. That one doesn't count.", "bad");
+      say(goal === "shouts" ? "Too slow. That one doesn't count." : "Too slow! They wanted to get off.", "bad");
       return true;
     case "crash":
       sound.crash(event.force);
@@ -288,7 +288,7 @@ function onEvent(event: SimEvent) {
       break;
     case "missed":
       sound.bad();
-      say(`You drove past the ${place.landmarks[event.dest].name}! They're not happy.`, "bad");
+      say(`You drove past ${the(place.landmarks[event.dest].name)}! They're not happy.`, "bad");
       break;
     case "full":
       sound.full();
@@ -348,12 +348,12 @@ function release() {
 }
 
 let gifts: string[] = [];
-const hillsOpen = () => save.earned >= HILLS_FROM;
-const describe = ({ time, weather, place: id }: Shift) => `${PLACES[id].name}, ${TIMES[time].toLowerCase()}, ${WEATHERS[weather].toLowerCase()}`;
 
 /** Leaves the bus driving itself behind a menu. */
 function idle() {
   playing = false;
+  // Otherwise the engine would carry on from where it was the next time there is any sound
+  sound.quiet();
   driver = new Driver(CAREFUL);
   hud.hidden = true;
 }
@@ -361,95 +361,34 @@ function idle() {
 function title() {
   idle();
   if (shift.daily || sim.finished || sim.time > 1) prepare(save.earned ? newShift(place.id, randomSeed()) : firstShift(randomSeed()));
-  const today = dailyShift(new Date());
-  const played = save.daily.date === today.daily;
-  const name = `<h1 tabindex="-1"><span lang="zh-HK">有落</span> Yau Lok!</h1>`;
-  // Someone new has one thing to do, and the rest appears once they have earned something
-  if (!save.earned) return show(`<div class="card title">${name}
-    <p>It's a wet night in Kowloon and you've got a red minibus. No timetable, no fixed stops. Pick people up, and pull over when they shout.</p>
-    <div class="actions"><button class="primary" type="button" data-go="kowloon">Start driving</button><button type="button" data-go="help">How to play</button></div>
-    <p class="aside">Your first shift lasts three minutes and shows you how as you go. The clock waits until someone gets on.</p>
-  </div>`);
-  show(`<div class="card title">
-    ${name}
-    <div class="routes">
-      <button class="primary" type="button" data-go="kowloon"><b>Kowloon</b><span>3 minutes${save.best.kowloon ? `. Best ${money(save.best.kowloon)}` : ""}</span></button>
-      ${hillsOpen()
-        ? `<button class="primary" type="button" data-go="hills"><b>New Territories</b><span>5 minutes${save.best.hills ? `. Best ${money(save.best.hills)}` : ""}</span></button>`
-        : `<button type="button" disabled><b>New Territories</b><span>Opens when you've earned ${money(HILLS_FROM)}</span></button>`}
-      <button type="button" data-go="daily"><b>Today's shift</b><span>${describe(today)}${played ? `. Best ${money(save.daily.best)}` : ""}</span></button>
-      <button type="button" data-go="missions"><b>Missions</b><span>${starCount()} of ${MISSIONS.length * 3} stars</span></button>
-      <button type="button" data-go="garage"><b>Garage</b><span>You have ${money(save.money)}</span></button>
-      <button type="button" data-go="help"><b>How to play</b></button>
-    </div>
-  </div>`);
+  show(titleScreen(save, dailyShift(new Date())));
 }
 
-const starCount = () => MISSIONS.reduce((sum, { id }) => sum + (save.stars[id] ?? 0), 0);
-const starRow = (won: number) => `<span class="stars" role="img" aria-label="${won} of 3 stars">${[0, 1, 2].map((i) => `<i${i < won ? ' class="on"' : ""}>★</i>`).join("")}</span>`;
+/** Menus that can follow a shift need the bus driving itself behind them again. */
+function idleAgain() {
+  if (driver) return;
+  idle();
+  prepare(newShift(place.id, randomSeed()));
+}
 
 function missions() {
-  if (!driver) {
-    idle();
-    prepare(newShift(place.id, randomSeed()));
-  }
-  show(`<div class="card title missions"><h1 tabindex="-1">Missions</h1>
-    <p>Each new star pays ${money(STAR_PAY)}. Fares and tips don't count here.</p>
-    <ul>${MISSIONS.map(({ id, name, zh, place: where }) => {
-      const open = where === "kowloon" || hillsOpen();
-      return `<li><button type="button" data-mission="${id}" ${open ? "" : "disabled"}><b>${name} <span lang="zh-HK">${zh}</span></b><span>${open ? PLACES[where].name : `Opens when you've earned ${money(HILLS_FROM)}`}</span>${starRow(save.stars[id] ?? 0)}</button></li>`;
-    }).join("")}</ul>
-    <div class="actions"><button class="primary" type="button" data-go="title">Done</button></div></div>`);
+  idleAgain();
+  show(missionsScreen(save));
 }
 
-function brief(id: string) {
-  const it = mission(id), won = save.stars[id] ?? 0;
-  show(`<div class="card title brief"><h1 tabindex="-1"><span lang="zh-HK">${it.zh}</span> ${it.name}</h1>
-    <p>${it.brief}</p>
-    <dl>${aims(it).map((aim, i) => `<dt>${starRow(i + 1)}</dt><dd${i < won ? ' class="won"' : ""}>${aim}</dd>`).join("")}<dt>Time</dt><dd>${Math.floor(it.seconds / 60)}:${String(it.seconds % 60).padStart(2, "0")}</dd></dl>
-    <div class="actions"><button class="primary" type="button" data-start="${id}">Start</button><button type="button" data-go="missions">Back</button></div></div>`);
-}
-
-/** The end of a mission, whether or not it went well. */
 function debrief(done: Attempt) {
   playing = false;
   release();
   sound.quiet();
   hush();
-  const { stars, summary, mission: it } = done;
-  if (stars) sound.full();
+  if (done.stars) sound.full();
   else sound.bad();
-  const before = save.stars[it.id] ?? 0, pay = award(save, it.id, stars, STAR_PAY);
+  const pay = award(save, done.mission.id, done.stars, STAR_PAY);
   store(save, disk);
   hud.hidden = true;
   labels.replaceChildren();
   tags.clear();
-  const open = MISSIONS.filter((m) => m.place === "kowloon" || hillsOpen()), next = open[(open.indexOf(it) + 1) % open.length];
-  show(`<div class="card brief"><h1 tabindex="-1"><span lang="zh-HK">${it.zh}</span> ${stars === 3 ? "Perfect!" : stars ? "Done!" : "Not this time"}</h1>
-    <p class="won-stars">${starRow(stars)}</p>
-    <p>${summary}</p>
-    ${pay ? `<p class="news">${stars - before} new ${stars - before === 1 ? "star" : "stars"}. You've been paid ${money(pay)}.</p>` : ""}
-    <dl>${aims(it).map((aim, i) => `<dt>${starRow(i + 1)}</dt><dd${i < stars ? ' class="won"' : ""}>${aim}</dd>`).join("")}</dl>
-    <div class="actions"><button class="${stars === 3 ? "" : "primary"}" type="button" data-start="${it.id}">Try again</button><button class="${stars === 3 ? "primary" : ""}" type="button" data-mission="${next.id}">Next mission</button><button type="button" data-go="missions">All missions</button></div></div>`);
-}
-
-/** Opened from the title screen or a paused shift, and goes back to whichever it was. */
-function help() {
-  const keys = touch.matches
-    ? `<dt>Steer</dt><dd>◀ ▶</dd><dt>Drive</dt><dd>Go</dd><dt>Stop, then reverse</dt><dd>Brake, then Brake again</dd><dt>Slide round corners</dt><dd>Slide</dd>`
-    : `<dt>Drive and steer</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows</dd><dt>Stop, then reverse</dt><dd><kbd>S</kbd> then <kbd>S</kbd> again</dd><dt>Slide round corners</dt><dd><kbd>Space</kbd></dd><dt>Horn, pause</dt><dd><kbd>H</kbd> <kbd>P</kbd></dd><dt>Mute, music</dt><dd><kbd>M</kbd> <kbd>B</kbd></dd>`;
-  show(`<div class="card${driver ? " title" : ""} help"><h1 tabindex="-1">How to play</h1>
-    <dl>${keys}</dl>
-    <ul>
-      <li><b>Pick up.</b> Stop beside people who are waving. The colour on their label is where they want to go.</li>
-      <li><b>Drop off.</b> Stop in the lit bay at their landmark. Quick, smooth rides earn bigger tips.</li>
-      <li><b>Listen for “Yau lok!”</b> People marked <b>?</b> shout when they want off. You have ${SHOUT_TIME} seconds to stop by any kerb.</li>
-      <li><b>Fill up.</b> All ${SEATS} seats taken at once pays ${money(FULL_BONUS)} extra.</li>
-      <li><b>Build a combo.</b> Stop close to the kerb, drop people off quickly, squeeze past cars and fill the bus. ${DOUBLE} good moves in a row double your tips, and ${TRIPLE} triple them. A crash, a fine, a missed stop or a long gap ends it.</li>
-      <li><b>Watch your speed.</b> Police checks fine you ${money(FINE)}. Over 80 km/h, tips fall fast.</li>
-      <li><b>Read the map.</b> Coloured dots are people waiting, and white ones have no landmark. A ringed dot is someone you know.</li>
-    </ul>
-    <div class="actions"><button class="primary" type="button" data-go="${driver ? "title" : "paused"}">Back</button></div></div>`);
+  show(debriefScreen(save, done, pay / STAR_PAY));
 }
 
 /** How long to wait for pictures once everything else is ready, in milliseconds. The game works without them, but looks plain. */
@@ -516,18 +455,14 @@ function pause() {
   paused();
 }
 
-function paused() {
-  show(`<div class="card"><h1 tabindex="-1">Paused</h1>
-    <div class="actions"><button class="primary" type="button" data-go="resume">Carry on</button><button type="button" data-go="help">How to play</button><button type="button" data-go="again">Restart</button><button type="button" data-go="music">${musicLabel()}</button><button type="button" data-go="title">Quit</button></div></div>`);
-}
+const paused = () => show(pausedScreen(save.music));
 
-const musicLabel = () => (save.music ? "Turn music off" : "Turn music on");
 function toggleMusic() {
   save.music = !save.music;
   sound.setMusic(save.music);
   store(save, disk);
   const button = panel.querySelector("[data-go=music]");
-  if (button) button.textContent = musicLabel();
+  if (button) button.textContent = musicLabel(save.music);
 }
 
 function resume() {
@@ -546,7 +481,7 @@ function finish() {
   sound.quiet();
   sound.full();
   hush();
-  const { takings, carried, crashes, fines, topSpeed, riders, bestCombo } = sim;
+  const { takings, carried, topSpeed, bestCombo } = sim;
   const first = !save.earned;
   const { record, opened } = bank(save, place.id, takings, shift.daily);
   store(save, disk);
@@ -563,42 +498,15 @@ function finish() {
       lines: [["Passengers delivered", String(carried)], ["Best combo", String(bestCombo)], ["Top speed", `${Math.round(topSpeed * 3.6)} km/h`]],
     },
   };
-  const news = [
-    opened ? "You can now drive to the New Territories." : "",
-    ...gifts.map((id) => `New in the garage: ${trim(id).name}.`),
-    first && takings > 0 ? "Your takings are saved. Spend them on the bus in the garage." : "",
-  ].filter(Boolean);
-  show(`<div class="card">
-    <h1 tabindex="-1"><span lang="zh-HK">${zh}</span> ${name}</h1>
-    <p class="sum">${money(takings)}</p>
-    <p>${shift.daily ? "Today's shift. " : ""}${record ? "Your best yet." : `Your best is ${money(best)}.`} You have ${money(save.money)} saved.</p>
-    ${news.map((text) => `<p class="news">${text}</p>`).join("")}
-    <dl><dt>Passengers delivered</dt><dd>${carried}</dd><dt>Best combo</dt><dd>${bestCombo}</dd><dt>Still aboard at the end</dt><dd>${riders.length}</dd><dt>Crashes</dt><dd>${crashes}</dd><dt>Speeding fines</dt><dd>${fines}</dd><dt>Top speed</dt><dd>${Math.round(topSpeed * 3.6)} km/h</dd></dl>
-    <div class="actions"><button class="primary" type="button" data-go="again">Drive again</button><button type="button" data-go="share">${touch.matches ? "Share" : "Save"} picture</button><button type="button" data-go="garage">Garage</button>${shift.daily ? `<button type="button" data-go="copy">Copy result</button>` : ""}<button type="button" data-go="title">Title screen</button></div>
-  </div>`);
+  show(resultScreen(save, {
+    sim, record, best, rank: { name, zh }, daily: Boolean(shift.daily), touch: touch.matches, news: newsAfter(opened, gifts, first && takings > 0),
+  }));
 }
 
-const KINDS: Record<TrimKind, string> = { paint: "Paint", horn: "Horn", board: "Destination board" };
 function garage(focus?: string) {
-  if (!driver) {
-    idle();
-    prepare(newShift(place.id, randomSeed()));
-  }
+  idleAgain();
   const top = panel.querySelector(".garage")?.scrollTop ?? 0;
-  const parts = (Object.keys(PARTS) as PartId[]).map((id) => {
-    const { name, note, prices } = PARTS[id];
-    const price = partPrice(save, id);
-    return `<li><div><b>${name}</b><span class="level" role="img" aria-label="Level ${save.parts[id]} of ${prices.length}">${prices.map((_, i) => `<i${i < save.parts[id] ? ' class="on"' : ""}></i>`).join("")}</span><small>${note}</small></div>
-      <button type="button" data-part="${id}" ${price === undefined || price > save.money ? "disabled" : ""}>${price === undefined ? "Finished" : money(price)}</button></li>`;
-  }).join("");
-  const trims = (Object.keys(KINDS) as TrimKind[]).map((kind) => `<h2>${KINDS[kind]}</h2><div class="trims">${TRIMS.filter((t) => t.kind === kind).map((t) => {
-    const owned = save.owned.includes(t.id), fitted = save.fitted[kind] === t.id;
-    const swatch = t.colors ? `<i style="background:linear-gradient(${t.colors[0]} 45%, ${t.colors[1]} 45%)"></i>` : "";
-    return `<button type="button" data-trim="${t.id}" aria-pressed="${fitted}" ${!owned && (t.gift || t.price > save.money) ? "disabled" : ""}>${swatch}<b>${t.name}</b><span>${fitted ? "Fitted" : owned ? "Owned" : t.gift ? "A present from a regular" : money(t.price)}</span></button>`;
-  }).join("")}</div>`).join("");
-  show(`<div class="card title garage"><h1 tabindex="-1"><span lang="zh-HK">車房</span> Garage</h1>
-    <p>You have <b>${money(save.money)}</b> to spend.</p><ul class="parts">${parts}</ul>${trims}
-    <div class="actions"><button class="primary" type="button" data-go="title">Done</button></div></div>`);
+  show(garageScreen(save));
   if (!focus) return;
   panel.querySelector(".garage")!.scrollTop = top;
   panel.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
@@ -608,7 +516,7 @@ panel.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest("button");
   if (!button) return;
   const { go, part, trim: chosen, mission: picked, start: begin } = button.dataset;
-  if (picked) return brief(picked);
+  if (picked) return show(briefScreen(save, picked));
   if (begin) return void travel(missionShift(mission(begin)));
   if (go === "kowloon" || go === "hills") travel(save.earned ? newShift(go as PlaceId, randomSeed()) : firstShift(randomSeed()));
   else if (go === "daily") travel(dailyShift(new Date()));
@@ -616,7 +524,7 @@ panel.addEventListener("click", (event) => {
   else if (go === "again") travel(shift.mission ? shift : shift.daily ? dailyShift(new Date()) : save.earned ? newShift(shift.place, randomSeed()) : firstShift(randomSeed()));
   else if (go === "resume") resume();
   else if (go === "title") title();
-  else if (go === "help") help();
+  else if (go === "help") show(helpScreen(touch.matches, driver ? "title" : "paused"));
   else if (go === "paused") paused();
   else if (go === "garage") garage();
   else if (go === "music") toggleMusic();
@@ -983,4 +891,4 @@ async function keep() {
   }
 }
 
-if (import.meta.env.DEV) Object.assign(window, { yaulok: { get sim() { return sim; }, get quality() { return stage.quality; }, save, start, garage, dateKey, auto(on: boolean) { driver = on ? new Driver() : undefined; }, stage, sight, redraw: () => draw(0), look(x: number, z: number, heading: number) { Object.assign(sim.bus, { x, z, heading }); snap = true; } } });
+if (import.meta.env.DEV) Object.assign(window, { yaulok: { get sim() { return sim; }, get quality() { return stage.quality; }, save, start, garage, dateKey, auto(on: boolean) { driver = on ? new Driver() : undefined; }, stage, sight, redraw: () => draw(0), pose: () => draw(0, true), look(x: number, z: number, heading: number) { Object.assign(sim.bus, { x, z, heading }); snap = true; } } });

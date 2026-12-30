@@ -1,8 +1,10 @@
 {
   "name": "yaulok",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Drive a red minibus through a neon-lit corner of Hong Kong",
+  "description": "Drive a red minibus through neon-lit Hong Kong",
+  "homepage": "https://kim-fung.github.io/yaulok/",
+  "repository": "github:kim-fung/yaulok",
   "license": "MIT",
   "author": "Kim Fung",
   "type": "module",
@@ -17,7 +19,8 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
-    "@types/three": "^0.187.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
   }

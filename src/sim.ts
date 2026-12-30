@@ -22,6 +22,8 @@ export const TRIPLE = 7;
 /** Gap that counts as a near miss, in metres, and the least difference in speed. */
 const CLOSE = 0.55;
 const CLOSING = 9;
+/** How far the bus has to go before another stop can count towards a combo. */
+const APART = 12;
 const TOP = 25.5;
 const RADAR = 34;
 export const BUS = { length: 6.9, width: 2.1 };
@@ -120,7 +122,8 @@ export class Sim {
   comboLeft = 0;
   /** How long each good move keeps it going. */
   readonly comboTime: number;
-  private judged = "";
+  /** Where the last stop was judged. */
+  private judged?: { x: number; z: number };
   /** Cars being passed very closely, and when the last one counted. */
   private passing = new Set<number>();
   private lastPass = -9;
@@ -229,11 +232,10 @@ export class Sim {
   }
 
   /** Judges each stop once, as the doors open. */
-  private judge(rider: Rider | undefined, group: Group | undefined) {
-    const stop = rider ? (rider.dest === undefined ? `rider${rider.id}` : `stop${rider.dest}`) : `group${group!.id}`;
-    if (stop === this.judged) return;
-    this.judged = stop;
-    const { bus } = this;
+  private judge(rider?: Rider) {
+    const { bus, judged } = this;
+    if (judged && Math.hypot(bus.x - judged.x, bus.z - judged.z) < APART) return;
+    this.judged = { x: bus.x, z: bus.z };
     if (rider && (rider.dest === undefined ? rider.left! > 0 : rider.mood > 0.5)) this.move("quick");
     const edge = this.place.kerb(bus.x, bus.z);
     const straight = Math.abs(Math.sin(bus.heading) * edge.nz - Math.cos(bus.heading) * edge.nx);
@@ -332,8 +334,10 @@ export class Sim {
         }
       }
       // A near miss counts once the car is safely past
-      if (gap <= 0) this.passing.delete(car.id);
-      else if (gap < CLOSE) {
+      if (gap <= 0) {
+        this.passing.delete(car.id);
+        this.lastPass = this.time;
+      } else if (gap < CLOSE) {
         if (Math.hypot(bus.vx - cx * car.speed, bus.vz - cz * car.speed) > CLOSING && this.speed > CLOSING) this.passing.add(car.id);
       } else if (gap > 1.2 && this.passing.delete(car.id) && !this.crashRest && this.time - this.lastPass > 2.5) {
         this.lastPass = this.time;
@@ -386,7 +390,7 @@ export class Sim {
     this.doorWait -= dt;
     if (this.doorWait > 0) return;
     this.doorWait = 0.24;
-    this.judge(off?.rider, group);
+    this.judge(off?.rider);
     if (off) {
       const { rider, spot } = off;
       this.riders.splice(this.riders.indexOf(rider), 1);
@@ -412,6 +416,8 @@ export class Sim {
 
   private passengers(dt: number) {
     const nearing = new Map<number, Rider[]>();
+    // Nobody asks to be let off from a bus that has already pulled in
+    const parked = this.speed < 2 && this.place.kerb(this.bus.x, this.bus.z).distance < 4.6;
     const missed = new Set<number>();
     for (const rider of this.riders) {
       rider.mood = Math.max(0, rider.mood - dt * (this.beeping ? 0.13 : 1 / 85));
@@ -424,7 +430,7 @@ export class Sim {
             this.emit({ type: "late", rider });
             this.slip();
           }
-        } else if (this.time > rider.shoutAt && !this.place.inTunnel(this.bus.x, this.bus.z, -40)) {
+        } else if (this.time > rider.shoutAt && !parked && !this.place.inTunnel(this.bus.x, this.bus.z, -40)) {
           rider.left = SHOUT_TIME;
           this.emit({ type: "shout", rider, count: 1 });
         }

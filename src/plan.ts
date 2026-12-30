@@ -16,6 +16,9 @@ export function seeded(seed: number): () => number {
 export const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 export const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
+/** A landmark in the middle of a sentence. Streets go without "the". */
+export const the = (name: string) => (name.endsWith("Street") ? name : `the ${name}`);
+
 /** Headings turn anticlockwise from +z, so each direction is a left turn from the one before. */
 export const DIRS = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }] as const;
 export const headingOf = (dir: number) => Math.atan2(DIRS[dir].x, DIRS[dir].z);

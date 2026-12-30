@@ -44,6 +44,18 @@ test("each stop only counts once, however the bus shuffles about", () => {
   assert.equal(moves().length, 1);
 });
 
+test("waiting at one kerb for people to shout earns nothing extra", () => {
+  const { sim, moves } = empty();
+  sim.riders = [1, 2, 3, 4].map((id) => rider({ id, shoutAt: id }));
+  put(sim, spots[4], 1.7);
+  run(sim, 20);
+  assert.deepEqual([moves().length, sim.riders.length], [0, 4]);
+  // All shouting at once still only makes one quick, neat stop
+  for (const r of sim.riders) r.left = 9;
+  run(sim, 3);
+  assert.deepEqual([moves(), sim.riders.length], [["quick", "neat"], 0]);
+});
+
 test("a combo doubles tips and then triples them, but never fares", () => {
   for (const [combo, times] of [[0, 1], [DOUBLE, 2], [TRIPLE, 3]]) {
     const { sim } = empty();
@@ -72,7 +84,7 @@ test("a combo ends when it runs out or someone's stop is missed", () => {
 });
 
 test("squeezing past a car is a near miss, hitting it is not", () => {
-  for (const [gap, expected] of [[0.35, ["close"]], [1.1, []], [-0.3, []]] as const) {
+  for (const [gap, expected] of [[0.35, ["close"]], [1.1, []], [-0.02, []], [-0.05, []], [-0.3, []]] as const) {
     const { sim, moves } = empty(1);
     const [car] = sim.traffic.cars;
     sim.traffic.step = () => {};

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -42,7 +43,15 @@ const voices = (): Plugin => ({
   },
 });
 
+/** A short code for what the pictures look like now. */
+function pictures() {
+  const folder = fileURLToPath(new URL("public/scans/", import.meta.url)), hash = createHash("sha256");
+  for (const file of readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".webp")).sort()) hash.update(readFileSync(folder + file));
+  return hash.digest("hex").slice(0, 8);
+}
+
 export default defineConfig({
+  define: { __PICTURES__: JSON.stringify(pictures()) },
   // Relative paths let the build run from a subfolder such as GitHub Pages.
   base: "./",
   plugins: [voices()],
