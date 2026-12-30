@@ -6,9 +6,11 @@
 
 It works on phones and computers, with nothing to install.
 
-![The minibus on a wet Kowloon street at night, passing a roast meat shop under neon signs](docs/kowloon.jpg)
+![Yau Lok! A red minibus with its headlights on, passing a roast meat shop on a wet Kowloon street at night](public/preview.jpg)
 
 *Yau lok!* (有落, "someone's getting off") is what passengers call out on a Hong Kong minibus. There is no timetable and there are few fixed stops. Pick people up, weave through traffic, and stop when you hear it.
+
+![Driving through Kowloon on a rainy night, with passengers waiting ahead under neon signs](docs/kowloon.jpg)
 
 ## What's in it
 
@@ -20,7 +22,7 @@ It works on phones and computers, with nothing to install.
 - **Today's shift.** The same streets, weather and passengers for everyone, new every day.
 - **A chatty radio.** What the other drivers say about police and crowds is true.
 
-![The minibus on a country road at dusk, with trees and hills around it](docs/hills.jpg)
+![Driving through the New Territories at first light, with hills ahead and a floating restaurant by the water](docs/hills.jpg)
 
 <p align="center">
   <img src="docs/phone.jpg" width="31%" alt="Playing on a phone, with buttons to steer, brake and go" />
