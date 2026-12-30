@@ -57,7 +57,7 @@ export const soaking = { value: 1 };
 export const daylight = { value: 0 };
 /** The flashing lamp of a speed check. A real light would have every material rebuilt whenever it came or went. */
 export const siren = { at: { value: new THREE.Vector3() }, tint: { value: new THREE.Color(0, 0, 0) } };
-const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, soaking, siren: siren.at, sirenTint: siren.tint };
+const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, soaking, daylight, siren: siren.at, sirenTint: siren.tint };
 
 /** As wet as can be whatever the weather, for the sea and lakes. */
 const WATER = 9;
@@ -164,13 +164,15 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
       }`);
     if (driven) {
       shader.vertexShader = shader.vertexShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;").replace("vec4 placed =", "vBody = transformed;\nvec4 placed =");
-      shader.fragmentShader = shader.fragmentShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;").replace("float soaked =", `
+      shader.fragmentShader = shader.fragmentShader.replace("varying float vUp;", "varying float vUp;\nvarying vec3 vBody;\nuniform float daylight;").replace("float soaked =", `
         vec2 panel = vec2(vBody.x + vBody.z, vBody.y);
         float dirt = 1.0 - smoothstep(0.25, 1.15, vBody.y + (patches(panel * 2.3) - 0.5) * 0.5);
         float streaks = patches(vec2(panel.x * 17.0, panel.y * 0.8)) * patches(panel * 1.3 + 4.0);
         dirt = clamp(dirt * 0.42 + streaks * 0.16 * (1.0 - smoothstep(0.4, 0.8, abs(vUp))), 0.0, 0.6);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.085, 0.072, 0.056), dirt);
         float soaked =`).replace("#include <metalnessmap_fragment>", "roughnessFactor = mix(roughnessFactor, 0.8, dirt);\n#include <metalnessmap_fragment>")
+        // Street lamps shine down, so roofs catch more of their light than sides do
+        .replace("#include <lights_fragment_begin>", "totalEmissiveRadiance += diffuseColor.rgb * (vec3(0.27, 0.24, 0.21) + spill / (1.4 + spill * 3.0)) * smoothstep(0.1, 0.9, vUp) * (1.0 - daylight);\n#include <lights_fragment_begin>")
         // Seen from behind, a flat roof would mirror the bright horizon and lose its colour
         .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\nreflectedLight.indirectSpecular *= 1.0 - 0.7 * smoothstep(0.7, 1.0, vUp);");
     }
