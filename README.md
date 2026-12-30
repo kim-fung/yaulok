@@ -13,7 +13,9 @@ A browser game about driving a red minibus through neon-lit Kowloon and out to t
 - **Two routes.** Kowloon is a three-minute shift. The New Territories run takes five, through a tunnel and along a fast road to a village terminus. It opens once you have earned $400.
 - **A garage.** Takings are saved. Spend them on the engine, brakes, paint, horns and destination boards.
 - **Today's shift.** The same streets, weather and passengers for everyone, on a standard bus. It changes every day.
+- **Combos.** Neat stops, quick drop-offs, near misses and full buses in a row double your tips, then triple them.
 - **Regulars.** Four people have stories that move on each time you get them where they are going. Each leaves you a present at the end.
+- **A picture to share** after every shift, and it can be added to your home screen and played with no connection.
 - **Weather, times of day and a chatty radio.** Heavy rain makes the road slippery. What the radio says about police and crowds is true.
 
 ## Run it
@@ -42,6 +44,7 @@ Your first shift shows you how as you go, and its clock waits until someone gets
 - Stop in the lit bay at a landmark to let its passengers off. Quick, smooth rides earn bigger tips.
 - People marked **?** have no landmark. Within half a minute they shout, and you have ten seconds to stop by any kerb.
 - Fill all 16 seats for a bonus.
+- Three good moves in a row double your tips, and seven triple them. A crash, a fine, a missed stop or too long without one ends the combo.
 - Over 80 km/h the speed display beeps and tips fall fast. Police checks fine you $80 for going over 50 in town, or over 80 on the highway.
 - People with a name on a gold label are regulars. They wait longer and tip well.
 - Rival minibuses take passengers who are left waiting.
@@ -63,6 +66,9 @@ Vehicles, people and landmarks are built in code. Shops, building fronts and tre
 - `src/materials.ts`, `src/scans.ts`, `src/stage.ts` and `src/shading.ts`: surfaces, light, rain and wet reflections
 - `src/sight.ts` and `src/pace.ts`: what keeps it smooth, by leaving out what buildings hide and choosing how sharp to draw
 - `src/sound.ts` and `src/music.ts`: engine, alarms, shouts and music
+- `src/card.ts`: the picture to share
+- `src/voices.ts` and `tools/record.html`: recorded shouts, made with `npm run voices`
+- `public/sw.js`: keeps the game for playing with no connection
 - `src/loader.ts` and `src/lessons.ts`: the loading screen, and what new drivers are told
 - `src/map.ts` and `src/main.ts`: the map, display, controls and game loop
 

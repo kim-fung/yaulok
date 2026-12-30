@@ -16,10 +16,18 @@ export const QUICK = 14;
 export const SHOUT_TIME = 10;
 /** Regulars tip well, to make up for going out of your way. */
 export const FRIEND_TIP = 40;
+/** How many good moves in a row it takes to double tips, and then to triple them. */
+export const DOUBLE = 3;
+export const TRIPLE = 7;
+/** Gap that counts as a near miss, in metres, and the least difference in speed. */
+const CLOSE = 0.55;
+const CLOSING = 9;
 const TOP = 25.5;
 const RADAR = 34;
 export const BUS = { length: 6.9, width: 2.1 };
 
+/** What keeps a combo going. */
+export type Move = "neat" | "quick" | "close" | "full";
 export interface Input { throttle: number; brake: number; /** 1 is full left. */ steer: number; drift: boolean }
 export interface Person { id: number; /** Set for someone with a story. */ regular?: string; /** Which landmark they want, or undefined to be let off wherever they shout. */ dest?: number; fare: number }
 export interface Group extends Queue { id: number; people: Person[]; patience: number; dest?: number }
@@ -47,6 +55,8 @@ export type SimEvent =
   | { type: "policeAhead" }
   | { type: "fined" }
   | { type: "honk"; x: number; z: number }
+  | { type: "combo"; move: Move; count: number }
+  | { type: "comboLost"; count: number }
   | { type: "beeping" }
   | { type: "finished" };
 
@@ -93,6 +103,16 @@ export class Sim {
   fines = 0;
   topSpeed = 0;
   missedShouts = 0;
+  combo = 0;
+  bestCombo = 0;
+  /** Seconds until the combo runs out. */
+  comboLeft = 0;
+  /** How long each good move keeps it going. */
+  readonly comboTime: number;
+  private judged = "";
+  /** Cars being passed very closely, and when the last one counted. */
+  private passing = new Set<number>();
+  private lastPass = -9;
   private emit: (event: SimEvent) => void;
   private random: () => number;
   private ids = 0;
@@ -121,6 +141,7 @@ export class Sim {
     this.weather = weather;
     this.length = length;
     this.patient = patient;
+    this.comboTime = place.far > 200 ? 45 : 24;
     Object.assign(this.bus, place.start);
     this.pull = 9 * (1 + engine * 0.16);
     this.top = TOP + engine * 1.4;
@@ -134,6 +155,8 @@ export class Sim {
   }
 
   get left() { return Math.max(0, this.length + this.waited - this.time); }
+  /** What tips are multiplied by. */
+  get bonus() { return this.combo >= TRIPLE ? 3 : this.combo >= DOUBLE ? 2 : 1; }
   get speed() { return Math.hypot(this.bus.vx, this.bus.vz); }
   get isBeeping() { return this.beeping; }
   /** Whether anyone is about to get on or off where the bus is. */
@@ -163,10 +186,36 @@ export class Sim {
     this.passengers(dt);
     this.queues(dt);
     this.patrol();
+    if (this.combo && (this.comboLeft -= dt) <= 0) this.slip();
     if (this.time >= this.length + this.waited) {
       this.finished = true;
       this.emit({ type: "finished" });
     }
+  }
+
+  private move(move: Move) {
+    this.combo++;
+    this.comboLeft = this.comboTime;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    this.emit({ type: "combo", move, count: this.combo });
+  }
+
+  private slip() {
+    const count = this.combo;
+    this.combo = this.comboLeft = 0;
+    if (count) this.emit({ type: "comboLost", count });
+  }
+
+  /** Judges each stop once, as the doors open. */
+  private judge(rider: Rider | undefined, group: Group | undefined) {
+    const stop = rider ? (rider.dest === undefined ? `rider${rider.id}` : `stop${rider.dest}`) : `group${group!.id}`;
+    if (stop === this.judged) return;
+    this.judged = stop;
+    const { bus } = this;
+    if (rider && (rider.dest === undefined ? rider.left! > 0 : rider.mood > 0.5)) this.move("quick");
+    const edge = this.place.kerb(bus.x, bus.z);
+    const straight = Math.abs(Math.sin(bus.heading) * edge.nz - Math.cos(bus.heading) * edge.nx);
+    if (edge.distance < 2.2 && straight > 0.985) this.move("neat");
   }
 
   private drive(dt: number, { throttle, brake, steer, drift }: Input) {
@@ -228,6 +277,7 @@ export class Sim {
       if (Math.abs(car.x - bus.x) + Math.abs(car.z - bus.z) > 14) continue;
       const { length, width, mass } = CARS[car.kind];
       const reach = length / 2 - width / 2;
+      let gap = Infinity;
       const cx = Math.sin(car.heading), cz = Math.cos(car.heading);
       for (const along of [2.4, 0, -2.4]) {
         const x = bus.x + Math.sin(bus.heading) * along, z = bus.z + Math.cos(bus.heading) * along;
@@ -235,6 +285,7 @@ export class Sim {
         const dx = x - (car.x + cx * t), dz = z - (car.z + cz * t);
         const distance = Math.hypot(dx, dz) || 0.01;
         const depth = 1.05 + width / 2 - distance;
+        gap = Math.min(gap, -depth);
         if (depth <= 0) continue;
         const nx = dx / distance, nz = dz / distance;
         const share = mass / (mass + 2.2);
@@ -256,6 +307,14 @@ export class Sim {
           this.crash(into, x - nx, z - nz);
         }
       }
+      // A near miss counts once the car is safely past
+      if (gap <= 0) this.passing.delete(car.id);
+      else if (gap < CLOSE) {
+        if (Math.hypot(bus.vx - cx * car.speed, bus.vz - cz * car.speed) > CLOSING && this.speed > CLOSING) this.passing.add(car.id);
+      } else if (gap > 1.2 && this.passing.delete(car.id) && !this.crashRest && this.time - this.lastPass > 2.5) {
+        this.lastPass = this.time;
+        this.move("close");
+      }
     }
     bus.forward = bus.vx * Math.sin(bus.heading) + bus.vz * Math.cos(bus.heading);
   }
@@ -265,7 +324,9 @@ export class Sim {
     this.crashRest = 0.8;
     this.crashes++;
     for (const rider of this.riders) rider.mood = Math.max(0, rider.mood - 0.15 - force * 0.02);
+    this.passing.clear();
     this.emit({ type: "crash", force, x, z });
+    this.slip();
   }
 
   private alighting() {
@@ -301,11 +362,12 @@ export class Sim {
     this.doorWait -= dt;
     if (this.doorWait > 0) return;
     this.doorWait = 0.24;
+    this.judge(off?.rider, group);
     if (off) {
       const { rider, spot } = off;
       this.riders.splice(this.riders.indexOf(rider), 1);
       const quick = rider.dest === undefined && rider.left! > 0;
-      const tip = rider.dest === undefined ? (quick ? QUICK : 0) : Math.round(rider.mood * TIP) + (rider.regular ? FRIEND_TIP : 0);
+      const tip = rider.dest === undefined ? (quick ? QUICK * this.bonus : 0) : Math.round(rider.mood * TIP) * this.bonus + (rider.regular ? FRIEND_TIP : 0);
       this.takings += rider.fare + tip;
       this.carried++;
       this.emit({ type: "alighted", rider, pay: rider.fare + tip, tip, spot });
@@ -319,6 +381,7 @@ export class Sim {
         this.wasFull = true;
         this.takings += FULL_BONUS;
         this.emit({ type: "full" });
+        this.move("full");
       }
     }
   }
@@ -335,6 +398,7 @@ export class Sim {
           if (before > 0 && rider.left <= 0) {
             this.missedShouts++;
             this.emit({ type: "late", rider });
+            this.slip();
           }
         } else if (this.time > rider.shoutAt && !this.place.inTunnel(this.bus.x, this.bus.z, -40)) {
           rider.left = SHOUT_TIME;
@@ -358,6 +422,7 @@ export class Sim {
     }
     for (const riders of nearing.values()) this.emit({ type: "shout", rider: riders[0], count: riders.length });
     for (const dest of missed) this.emit({ type: "missed", dest });
+    if (missed.size) this.slip();
   }
 
   private addGroup(spot: Spot, count: number, dest: number | undefined, patience: number, regular?: string) {
@@ -444,6 +509,7 @@ export class Sim {
       this.fines++;
       this.takings -= FINE;
       this.emit({ type: "fined" });
+      this.slip();
     }
     if (this.time > police.until && along > 20) {
       this.police = undefined;

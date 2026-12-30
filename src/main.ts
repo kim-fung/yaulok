@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CAREFUL, Driver } from "./bot.ts";
 import { buildCity } from "./city.ts";
+import { ADDRESS, drawCard, share, snapshot, type Result } from "./card.ts";
 import { Lessons } from "./lessons.ts";
 import { loader, painted } from "./loader.ts";
 import { StreetMap, drawSpeed } from "./map.ts";
@@ -9,7 +10,7 @@ import { PLACES, clamp, wrap, type PlaceId } from "./plan.ts";
 import { Radio } from "./radio.ts";
 import { HILLS_FROM, PARTS, TRIMS, bank, buyPart, fit, load, partPrice, store, trim, type PartId, type TrimKind } from "./save.ts";
 import { TIMES, WEATHERS, dailyShift, dateKey, firstShift, newShift, type Shift } from "./shift.ts";
-import { FINE, FULL_BONUS, SEATS, SHOUT_TIME, Sim, rank, type Input, type SimEvent } from "./sim.ts";
+import { DOUBLE, FINE, FULL_BONUS, SEATS, SHOUT_TIME, Sim, TRIPLE, rank, type Input, type Move, type SimEvent } from "./sim.ts";
 import { Sight } from "./sight.ts";
 import { pictures } from "./scans.ts";
 import { Sound } from "./sound.ts";
@@ -183,12 +184,16 @@ function pop(text: string, tone = "") {
   const element = document.createElement("span");
   element.className = `pop ${tone}`;
   element.textContent = text;
-  element.style.left = `${at.x + (tone === "good" ? 0 : 90)}px`;
-  element.style.top = `${at.y - 10}px`;
+  element.style.left = `${clamp(at.x + (tone === "good" ? 0 : tone === "move" ? -96 : 90), 80, innerWidth - 80)}px`;
+  // Two moves at once go one under the other
+  const others = tone === "move" ? labels.querySelectorAll(".pop.move").length : 0;
+  element.style.top = `${at.y - 10 + (others % 3) * 30}px`;
   element.addEventListener("animationend", () => element.remove());
   labels.append(element);
   return element;
 }
+
+const MOVES: Record<Move, string> = { neat: "Neat stop", quick: "Quick drop-off", close: "Near miss!", full: "Full bus" };
 
 function onEvent(event: SimEvent) {
   if (event.type === "boarded") {
@@ -231,7 +236,7 @@ function onEvent(event: SimEvent) {
       break;
     case "shout": {
       const { dest, id } = event.rider;
-      sound.shout(dest === undefined ? "街口有落，唔該！" : `${place.landmarks[dest].zh}有落，唔該！`, id);
+      sound.shout(dest === undefined ? "街口有落，唔該！" : `${place.landmarks[dest].zh}有落，唔該！`, id, place.id, dest);
       if (dest === undefined) say("“Yau lok!” Someone wants off. Stop by any kerb!", "shout", 4);
       break;
     }
@@ -275,6 +280,13 @@ function onEvent(event: SimEvent) {
       if (near > 0) sound.honk(near);
       break;
     }
+    case "combo":
+      sound.combo(event.count);
+      pop(MOVES[event.move], "move");
+      if (event.count === DOUBLE) say("Tips doubled! Keep the combo going.", "good");
+      if (event.count === TRIPLE) say("Tips tripled!", "good");
+      break;
+    case "comboLost": if (event.count >= DOUBLE) pop("Combo over", "bad"); break;
     case "finished": finish(); break;
   }
 }
@@ -342,6 +354,7 @@ function help() {
       <li><b>Drop off.</b> Stop in the lit bay at their landmark. Quick, smooth rides earn bigger tips.</li>
       <li><b>Listen for “Yau lok!”</b> People marked <b>?</b> shout when they want off. You have ${SHOUT_TIME} seconds to stop by any kerb.</li>
       <li><b>Fill up.</b> All ${SEATS} seats taken at once pays ${money(FULL_BONUS)} extra.</li>
+      <li><b>Build a combo.</b> Stop close to the kerb, drop people off quickly, squeeze past cars and fill the bus. ${DOUBLE} good moves in a row double your tips, and ${TRIPLE} triple them. A crash, a fine, a missed stop or a long gap ends it.</li>
       <li><b>Watch your speed.</b> Police checks fine you ${money(FINE)}. Over 80 km/h, tips fall fast.</li>
       <li><b>Read the map.</b> Coloured dots are people waiting, and white ones have no landmark. A ringed dot is someone you know.</li>
     </ul>
@@ -385,6 +398,7 @@ function start(next: Shift) {
   sound.start();
   driver = undefined;
   prepare(next);
+  sound.loadVoices(place);
   release();
   clock = spare = shake = lastTick = messageUntil = 0;
   radio = new Radio();
@@ -427,13 +441,17 @@ function resume() {
   playing = true;
 }
 
+/** The last shift's street and score, for sharing. */
+let shot: { street: HTMLCanvasElement; result: Result; text: string } | undefined;
 function finish() {
   playing = false;
+  draw(0, true);
+  const street = snapshot(view);
   release();
   sound.quiet();
   sound.full();
   hush();
-  const { takings, carried, crashes, fines, topSpeed, riders } = sim;
+  const { takings, carried, crashes, fines, topSpeed, riders, bestCombo } = sim;
   const first = !save.earned;
   const { record, opened } = bank(save, place.id, takings, shift.daily);
   store(save, disk);
@@ -442,6 +460,14 @@ function finish() {
   tags.clear();
   const { name, zh } = rank(place, takings);
   const best = shift.daily ? save.daily.best : save.best[place.id];
+  shot = {
+    street,
+    text: `Yau Lok! 有落, ${shift.daily ?? place.name}: ${money(takings)}, ${carried} passengers. ${name}. https://${ADDRESS}/`,
+    result: {
+      zh, rank: name, takings: money(takings), heading: shift.daily ? `Today's shift, ${shift.daily}` : describe(shift),
+      lines: [["Passengers delivered", String(carried)], ["Best combo", String(bestCombo)], ["Top speed", `${Math.round(topSpeed * 3.6)} km/h`]],
+    },
+  };
   const news = [
     opened ? "You can now drive to the New Territories." : "",
     ...gifts.map((id) => `New in the garage: ${trim(id).name}.`),
@@ -452,8 +478,8 @@ function finish() {
     <p class="sum">${money(takings)}</p>
     <p>${shift.daily ? "Today's shift. " : ""}${record ? "Your best yet." : `Your best is ${money(best)}.`} You have ${money(save.money)} saved.</p>
     ${news.map((text) => `<p class="news">${text}</p>`).join("")}
-    <dl><dt>Passengers delivered</dt><dd>${carried}</dd><dt>Still aboard at the end</dt><dd>${riders.length}</dd><dt>Crashes</dt><dd>${crashes}</dd><dt>Speeding fines</dt><dd>${fines}</dd><dt>Top speed</dt><dd>${Math.round(topSpeed * 3.6)} km/h</dd></dl>
-    <div class="actions"><button class="primary" type="button" data-go="again">Drive again</button><button type="button" data-go="garage">Garage</button>${shift.daily ? `<button type="button" data-go="copy">Copy result</button>` : ""}<button type="button" data-go="title">Title screen</button></div>
+    <dl><dt>Passengers delivered</dt><dd>${carried}</dd><dt>Best combo</dt><dd>${bestCombo}</dd><dt>Still aboard at the end</dt><dd>${riders.length}</dd><dt>Crashes</dt><dd>${crashes}</dd><dt>Speeding fines</dt><dd>${fines}</dd><dt>Top speed</dt><dd>${Math.round(topSpeed * 3.6)} km/h</dd></dl>
+    <div class="actions"><button class="primary" type="button" data-go="again">Drive again</button><button type="button" data-go="share">${touch.matches ? "Share" : "Save"} picture</button><button type="button" data-go="garage">Garage</button>${shift.daily ? `<button type="button" data-go="copy">Copy result</button>` : ""}<button type="button" data-go="title">Title screen</button></div>
   </div>`);
 }
 
@@ -497,8 +523,9 @@ panel.addEventListener("click", (event) => {
   else if (go === "garage") garage();
   else if (go === "music") toggleMusic();
   else if (go === "copy") {
-    const text = `Yau Lok! 有落, ${shift.daily}: ${money(sim.takings)}, ${sim.carried} passengers. ${rank(place, sim.takings).name}. https://kim-fung.github.io/yaulok/`;
-    navigator.clipboard?.writeText(text).then(() => { button.textContent = "Copied"; }, () => { button.textContent = "Couldn't copy"; });
+    navigator.clipboard?.writeText(shot!.text).then(() => { button.textContent = "Copied"; }, () => { button.textContent = "Couldn't copy"; });
+  } else if (go === "share" && shot) {
+    share(drawCard(shot.street, shot.result), shot.text).then((how) => { if (how === "saved") button.textContent = "Saved"; }, () => { button.textContent = "Couldn't save"; });
   } else if (part) {
     sound.start();
     if (buyPart(save, part as PartId)) sound.coins(3);
@@ -693,6 +720,13 @@ function drawHud(dt: number) {
     lastTick = left;
     sound.tick();
   }
+  $("combo").hidden = !sim.combo;
+  if (sim.combo) {
+    setText("combo-count", String(sim.combo));
+    setText("combo-tips", sim.bonus > 1 ? `Tips ×${sim.bonus}` : `${DOUBLE - sim.combo} more for ×2`);
+    $("combo-left").style.transform = `scaleX(${clamp(sim.comboLeft / sim.comboTime, 0, 1).toFixed(3)})`;
+    $("combo").classList.toggle("hot", sim.bonus > 1);
+  }
   drawSpeed(speedCanvas, sim.speed * 3.6);
   $("speed").classList.toggle("over", sim.isBeeping);
   teach(dt);
@@ -733,8 +767,25 @@ function aimCamera(dt: number) {
 
 let nextStrike = 0;
 const middle = new THREE.Vector3(), sight = new Sight();
-function draw(dt: number) {
-  aimCamera(dt);
+/** Looks back at the front of the bus from the street, for the picture people share. */
+function pose() {
+  const { x, z, heading } = sim.bus, fx = Math.sin(heading), fz = Math.cos(heading);
+  // From whichever side has nothing in the way
+  const spots = [[-3.6, 9.5], [-1.6, 10.5], [3, 9.5], [-5.5, 8]].map(([side, ahead]) => ({ x: x + fx * ahead + fz * side, z: z + fz * ahead - fx * side }));
+  const clear = (at: { x: number; z: number }) => place.kerb(at.x, at.z).distance > 0.5
+    && sim.traffic.cars.every((car) => [0, 0.35, 0.7].every((t) => Math.hypot(at.x + (x - at.x) * t - car.x, at.z + (z - at.z) * t - car.z) > 3));
+  const at = spots.find(clear) ?? spots[0];
+  camera.position.set(at.x, 1.5, at.z);
+  camera.lookAt(x + fx * 1.5, 2.5, z + fz * 1.5);
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(31)) / Math.min(camera.aspect, 1080 / 860)));
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  snap = true;
+}
+
+function draw(dt: number, posing = false) {
+  if (posing) pose();
+  else aimCamera(dt);
   middle.set(sim.bus.x, 0, sim.bus.z);
   bus.update(sim, input.brake > 0 || sim.speed < 0.2, clock, dt);
   // Nothing out of sight needs drawing
@@ -813,6 +864,18 @@ const loop = (time: number) => {
   requestAnimationFrame(loop);
 };
 requestAnimationFrame(loop);
-reveal();
+void reveal().then(keep);
+
+/** Lets the game be installed, and played with no connection. */
+async function keep() {
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+  try {
+    await navigator.serviceWorker.register("sw.js");
+    const { active } = await navigator.serviceWorker.ready;
+    active?.postMessage(performance.getEntriesByType("resource").map(({ name }) => name));
+  } catch {
+    // Some private windows refuse, and the game works without it
+  }
+}
 
 if (import.meta.env.DEV) Object.assign(window, { yaulok: { get sim() { return sim; }, get quality() { return stage.quality; }, save, start, garage, dateKey, auto(on: boolean) { driver = on ? new Driver() : undefined; }, stage, sight, redraw: () => draw(0), look(x: number, z: number, heading: number) { Object.assign(sim.bus, { x, z, heading }); snap = true; } } });

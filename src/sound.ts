@@ -1,4 +1,6 @@
 import { Music } from "./music.ts";
+import type { Place } from "./plan.ts";
+import { Voices, lineFor } from "./voices.ts";
 
 type Shape = OscillatorType;
 const HORNS: Record<string, { type: Shape; notes: [pitch: number, delay: number, length: number][] }> = {
@@ -8,7 +10,7 @@ const HORNS: Record<string, { type: Shape; notes: [pitch: number, delay: number,
   melody: { type: "triangle", notes: [[784, 0, 0.16], [988, 0.13, 0.16], [1175, 0.26, 0.16], [988, 0.39, 0.16], [1319, 0.52, 0.5]] },
 };
 
-/** Every sound is made in code. The shouts use the device's Cantonese voice, if it has one. */
+/** Every sound is made in code, apart from the shouts. Those are recordings, or the device's Cantonese voice, or two notes. */
 export class Sound {
   muted = false;
   private ctx?: AudioContext;
@@ -22,6 +24,7 @@ export class Sound {
   private rainLevel = 0.5;
   private hall?: GainNode;
   private lastWords = 0;
+  private voices = new Voices();
   private music?: Music;
   private musicOn = true;
 
@@ -152,9 +155,24 @@ export class Sound {
     if (this.ctx) for (const gain of [this.engine?.gain, this.road, this.skid, this.beep, this.hall]) gain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
   }
 
+  loadVoices(place: Place) {
+    if (this.ctx) void this.voices.load(this.ctx, place);
+  }
+
   /** Someone calling out from the back. */
-  shout(words: string, id: number) {
+  shout(words: string, id: number, place?: string, dest?: number) {
     const now = performance.now();
+    const recorded = this.voices.find(lineFor(place, dest), id);
+    if (recorded && this.ctx && this.master) {
+      if (now - this.lastWords < 700) return;
+      this.lastWords = now;
+      const source = this.ctx.createBufferSource(), gain = this.ctx.createGain();
+      source.buffer = recorded;
+      gain.gain.value = 0.9;
+      source.connect(gain).connect(this.master);
+      source.start();
+      return;
+    }
     const voice = window.speechSynthesis?.getVoices().find((v) => /^(zh[-_]HK|yue)/i.test(v.lang));
     if (voice && !this.muted && now - this.lastWords > 1200) {
       this.lastWords = now;
@@ -209,6 +227,13 @@ export class Sound {
   }
 
   siren() { for (let i = 0; i < 4; i++) this.tone(i % 2 ? 620 : 830, i * 0.17, 0.17, 0.09, "square"); }
+
+  /** Climbs a scale as a combo grows. */
+  combo(count: number) {
+    const pitch = 523 * 2 ** ([0, 2, 4, 7, 9, 12, 14, 16, 19, 21][Math.min(count, 10) - 1] / 12);
+    this.tone(pitch, 0, 0.09, 0.09, "triangle");
+    this.tone(pitch * 1.5, 0.07, 0.2, 0.08, "triangle");
+  }
 
   tick() { this.tone(1200, 0, 0.05, 0.07, "square"); }
 
