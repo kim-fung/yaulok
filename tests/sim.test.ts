@@ -9,7 +9,7 @@ import { BEEP, FAST_LIMIT, FINE, FULL_BONUS, LIMIT, QUICK, RANKS, SEATS, Sim, ra
 import { REGULARS, waiting } from "../src/stories.ts";
 
 const DT = 1 / 60;
-const { kowloon, hills } = PLACES;
+const { kowloon, hills, island } = PLACES;
 const { stops, spots, kerb } = kowloon;
 const IDLE: Input = { throttle: 0, brake: 0, steer: 0, drift: false };
 const GO = { ...IDLE, throttle: 1 };
@@ -39,7 +39,7 @@ function put(sim: Sim, spot: { x: number; z: number; nx: number; nz: number }) {
 const rider = (values: Partial<Rider>): Rider => ({ id: 900, fare: 20, mood: 1, shoutAt: 1e6, told: false, reached: false, ...values });
 
 test("every stop is on a kerb, beside a real road that has it on the left", () => {
-  for (const place of [kowloon, hills]) {
+  for (const place of [kowloon, hills, island]) {
     for (const spot of [...place.stops, ...place.spots]) {
       const where = `${place.id} ${spot.x},${spot.z}`;
       assert.ok(Math.abs(place.kerb(spot.x, spot.z).distance) < 0.01, where);
@@ -75,7 +75,7 @@ test("hitting the kerb stops the bus but is not a crash, and riders don't mind",
 });
 
 test("the bus on the title screen turns corners without touching the kerb, and hardly ever hits anyone", () => {
-  for (const place of [kowloon, hills]) {
+  for (const place of [kowloon, hills, island]) {
     let crashes = 0;
     for (let seed = 1; seed <= 20; seed++) {
       const { sim, seen } = start(seed, { place }), driver = new Driver(CAREFUL);
@@ -167,7 +167,7 @@ test("the highway has a higher limit", () => {
 });
 
 test("traffic keeps moving, on the road and apart", () => {
-  for (const place of [kowloon, hills]) {
+  for (const place of [kowloon, hills, island]) {
     const { sim } = start(5, { place });
     // Parked out of the way in a corner
     Object.assign(sim.bus, { x: place.xs[0] - 6, z: place.zs[place.zs.length - 1] + 6 });
@@ -221,6 +221,53 @@ test("upgrades and weather change how the bus drives", () => {
   assert.ok(stop({ weather: "storm" }) > stop({ weather: "clear" }) * 1.15);
 });
 
+test("streets across the hill are level, and those up it climb smoothly", () => {
+  for (const place of [kowloon, hills]) assert.deepEqual([place.steepest, place.high(-50), place.grade(-50)], [0, 0, 0]);
+  const { zs, blocks, high, grade } = island;
+  zs.forEach((z, j) => {
+    for (const at of [-23, 0, 23]) assert.ok(Math.abs(grade(z + at)) < 1e-9, `${j} ${at}`);
+    if (j) assert.ok(high(z) >= high(zs[j - 1]));
+  });
+  assert.ok(high(zs[0]) === 0 && high(zs[6]) > 40);
+  for (let z = -200; z < 500; z += 0.5) assert.ok(Math.abs(high(z + 0.01) - high(z) - grade(z) * 0.01) < 1e-4 && grade(z) < 0.22, `${z}`);
+  for (const { stops } of [island]) for (const { z, nx } of stops) assert.ok(!nx && !grade(z), "landmarks stand on the level");
+  assert.equal(blocks.length, 17);
+});
+
+test("hills slow the bus down, more so when it is full, and it stays put when it stops on one", () => {
+  const climb = (heading: number, riders = 0) => {
+    const { sim } = empty({ place: island });
+    Object.assign(sim.bus, { x: -168, z: 280, heading });
+    sim.riders = Array.from({ length: riders }, (_, id) => rider({ id }));
+    run(sim, 2.5, GO);
+    return sim.bus.forward;
+  };
+  const [up, laden, down] = [climb(0), climb(0, SEATS), climb(Math.PI)];
+  assert.ok(up > 8 && up > laden + 1 && down > up + 4, `${up} ${laden} ${down}`);
+  const { sim } = empty({ place: island });
+  Object.assign(sim.bus, { x: -168, z: 280, heading: 0 });
+  run(sim, 5);
+  assert.equal(sim.bus.z, 280);
+});
+
+test("trams keep to their loop and stop for passengers", () => {
+  const { sim } = start(4, { place: island }), trams = sim.traffic.cars.filter((c) => c.kind === "tram"), { route, count } = island.trams!;
+  Object.assign(sim.bus, { x: island.xs[0] - 5, z: 60 });
+  assert.equal(trams.length, count);
+  let held = 0;
+  const visited = new Set<string>();
+  for (let i = 0; i < 60 * 320; i++) {
+    sim.step(DT, IDLE);
+    for (const t of trams) {
+      assert.ok(route.some((r) => r.i === t.i && r.j === t.j && r.dir === t.dir), `${t.i},${t.j},${t.dir}`);
+      if (t.held) held++;
+    }
+    visited.add(`${trams[0].i},${trams[0].j},${trams[0].dir}`);
+  }
+  assert.equal(visited.size, route.length);
+  assert.ok(held > 60 * 20);
+});
+
 test("savings can be spent once, and damaged saves are repaired", () => {
   const save = newSave();
   bank(save, "kowloon", 500);
@@ -255,7 +302,7 @@ test("the daily shift is the same all day and differs between days", () => {
   assert.deepEqual(morning, evening);
   const month = Array.from({ length: 30 }, (_, day) => dailyShift(new Date(2027, 0, day + 1)));
   assert.equal(new Set(month.map((s) => s.seed)).size, 30);
-  assert.equal(new Set(month.map((s) => s.place)).size, 2);
+  assert.equal(new Set(month.map((s) => s.place)).size, 3);
 });
 
 test("every story can be told to its end, and its gift exists", () => {
@@ -284,13 +331,13 @@ const play = (seed: number, style: Style, place: Place) => {
   return { sim, met: events.filter((e) => e.type === "alighted" && e.rider.regular).length };
 };
 
-test("whole shifts can be played on both routes, and better driving earns more", () => {
+test("whole shifts can be played on every route, and better driving earns more", () => {
   const styles: [string, Style][] = [
     ["cautious", { pace: 8, corner: 5, lights: true }],
     ["steady", STEADY],
     ["quick", { pace: 18, corner: 9, lights: false }],
   ];
-  for (const place of [kowloon, hills]) {
+  for (const place of [kowloon, hills, island]) {
     const averages = styles.map(([name, style]) => {
       const games = Array.from({ length: 8 }, (_, n) => play(n + 1, style, place));
       const mean = (pick: (s: Sim) => number) => games.reduce((sum, g) => sum + pick(g.sim), 0) / games.length;

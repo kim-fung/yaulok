@@ -1,16 +1,21 @@
 /** What every menu says. These only turn data into HTML, and main.ts decides when to show them. */
 import { MISSIONS, STAR_PAY, aims, mission, type Attempt } from "./missions.ts";
 import { PLACES, type PlaceId } from "./plan.ts";
-import { HILLS_FROM, PARTS, TRIMS, partPrice, trim, type PartId, type Save, type TrimKind } from "./save.ts";
+import { OPENS, PARTS, TRIMS, partPrice, trim, type PartId, type Save, type TrimKind } from "./save.ts";
 import { TIMES, WEATHERS, type Shift } from "./shift.ts";
 import { DOUBLE, FINE, FULL_BONUS, SEATS, SHOUT_TIME, TRIPLE, type Sim } from "./sim.ts";
 
 export const money = (amount: number) => `${amount < 0 ? "-" : ""}$${Math.abs(amount).toLocaleString("en")}`;
 export const describe = ({ time, weather, place }: Shift) => `${PLACES[place].name}, ${TIMES[time].toLowerCase()}, ${WEATHERS[weather].toLowerCase()}`;
-export const isOpen = (save: Save, place: PlaceId) => place === "kowloon" || save.earned >= HILLS_FROM;
+export const isOpen = (save: Save, place: PlaceId) => save.earned >= OPENS[place];
 export const musicLabel = (on: boolean) => (on ? "Turn music off" : "Turn music on");
 
 const best = (amount: number) => (amount ? `. Best ${money(amount)}` : "");
+const opensAt = (place: PlaceId) => `Opens when you've earned ${money(OPENS[place])}`;
+/** One button for each route, with those still to come greyed out. */
+const routes = (save: Save) => Object.values(PLACES).map(({ id, name, shift }) => (isOpen(save, id)
+  ? `<button class="primary" type="button" data-go="${id}"><b>${name}</b><span>${shift / 60} minutes${best(save.best[id])}</span></button>`
+  : `<button type="button" disabled><b>${name}</b><span>${opensAt(id)}</span></button>`)).join("");
 const lines = (rows: [label: string, value: string | number][]) => `<dl>${rows.map(([label, value]) => `<dt>${label}</dt><dd>${value}</dd>`).join("")}</dl>`;
 
 export const NO_WEBGL = `<div class="card"><h1>This browser can't draw the city</h1><p>Yau Lok! needs WebGL. Try turning on hardware acceleration, or use another browser.</p></div>`;
@@ -30,10 +35,7 @@ export function titleScreen(save: Save, today: Shift) {
   return `<div class="card title">
     ${NAME}
     <div class="routes">
-      <button class="primary" type="button" data-go="kowloon"><b>Kowloon</b><span>3 minutes${best(save.best.kowloon)}</span></button>
-      ${isOpen(save, "hills")
-        ? `<button class="primary" type="button" data-go="hills"><b>New Territories</b><span>5 minutes${best(save.best.hills)}</span></button>`
-        : `<button type="button" disabled><b>New Territories</b><span>Opens when you've earned ${money(HILLS_FROM)}</span></button>`}
+      ${routes(save)}
       <button type="button" data-go="daily"><b>Today's shift</b><span>${describe(today)}${save.daily.date === today.daily ? `. Best ${money(save.daily.best)}` : ""}</span></button>
       <button type="button" data-go="missions"><b>Missions</b><span>${stars} of ${MISSIONS.length * 3} stars</span></button>
       <button type="button" data-go="garage"><b>Garage</b><span>You have ${money(save.money)}</span></button>
@@ -50,7 +52,7 @@ export const missionsScreen = (save: Save) => `<div class="card title missions">
     <p>Each new star pays ${money(STAR_PAY)}. Fares and tips don't count here.</p>
     <ul>${MISSIONS.map(({ id, name, zh, place }) => {
       const open = isOpen(save, place);
-      return `<li><button type="button" data-mission="${id}" ${open ? "" : "disabled"}><b>${name} <span lang="zh-HK">${zh}</span></b><span>${open ? PLACES[place].name : `Opens when you've earned ${money(HILLS_FROM)}`}</span>${starRow(save.stars[id] ?? 0)}</button></li>`;
+      return `<li><button type="button" data-mission="${id}" ${open ? "" : "disabled"}><b>${name} <span lang="zh-HK">${zh}</span></b><span>${open ? PLACES[place].name : opensAt(place)}</span>${starRow(save.stars[id] ?? 0)}</button></li>`;
     }).join("")}</ul>
     <div class="actions"><button class="primary" type="button" data-go="title">Done</button></div></div>`;
 
@@ -120,8 +122,8 @@ export function resultScreen(save: Save, { sim, rank, daily, record, best: top, 
 }
 
 /** What to announce after a shift. */
-export const newsAfter = (opened: boolean, gifts: string[], first: boolean) => [
-  opened ? "You can now drive to the New Territories." : "",
+export const newsAfter = (opened: PlaceId[], gifts: string[], first: boolean) => [
+  ...opened.map((id) => (id === "island" ? "You can now drive on Hong Kong Island. Mind the trams!" : `You can now drive to the ${PLACES[id].name}.`)),
   ...gifts.map((id) => `New in the garage: ${trim(id).name}.`),
   first ? "Your takings are saved. Spend them on the bus in the garage." : "",
 ].filter(Boolean);

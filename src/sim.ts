@@ -26,6 +26,9 @@ const CLOSING = 9;
 const APART = 12;
 const TOP = 25.5;
 const RADAR = 34;
+/** How much harder hills pull than they really would, so that they can be felt, and how much more a full bus feels them. */
+const HILL = 9.8 * 1.25;
+const LADEN = 0.5;
 export const BUS = { length: 6.9, width: 2.1 };
 
 /** What keeps a combo going. */
@@ -56,7 +59,7 @@ export type SimEvent =
   | { type: "gaveUp"; group: Group }
   | { type: "policeAhead" }
   | { type: "fined" }
-  | { type: "honk"; x: number; z: number }
+  | { type: "honk"; x: number; z: number; tram: boolean }
   | { type: "combo"; move: Move; count: number }
   | { type: "comboLost"; count: number }
   | { type: "beeping" }
@@ -205,7 +208,7 @@ export class Sim {
     this.drive(dt, input);
     this.traffic.step(dt, this.time, this.bus, this.groups,
       (queue, car) => this.steal(queue as Group, car),
-      ({ x, z }) => this.emit({ type: "honk", x, z }));
+      ({ x, z, kind }) => this.emit({ type: "honk", x, z, tram: kind === "tram" }));
     this.collide(dt);
     this.serve(dt);
     this.passengers(dt);
@@ -257,6 +260,9 @@ export class Sim {
       else forward = Math.max(-6, forward - 6 * brake * dt);
     }
     if (!throttle && !brake) forward -= Math.sign(forward) * Math.min(Math.abs(forward), (1.8 + Math.abs(forward) * 0.06) * dt);
+    // A bus that has stopped on a hill stays there
+    const steep = this.place.grade(bus.z) * fz;
+    if (steep && !this.latched && (throttle || Math.abs(forward) > 0.5)) forward -= steep * HILL * (1 + (LADEN * this.riders.length) / SEATS) * dt;
     if (drift) forward -= Math.sign(forward) * Math.min(Math.abs(forward), 5 * dt);
     slide *= Math.exp(-(drift ? 1.7 : this.side) * dt);
     // Gusts blow across the map from the harbour, with calm spells between

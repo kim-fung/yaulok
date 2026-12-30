@@ -233,6 +233,9 @@ export class SoftShading extends HalfPass {
 export class Reflections extends HalfPass {
   private shading: SoftShading;
   private up = new THREE.Vector3();
+  /** How steeply the ground nearby climbs towards +z, and the most that any does. */
+  slope = 0;
+  steepest = 0;
   /** How far up the picture there can be reflections, from 0 to 1. */
   top = 1;
   private mirror = effect(MIRROR, { ...aimed(), tPicture: { value: null }, up: { value: new THREE.Vector3() } });
@@ -248,9 +251,9 @@ export class Reflections extends HalfPass {
     this.aim(mirror, picture);
     mirror.uniforms.tPicture.value = picture.texture;
     const { up, camera } = this, { lens } = mirror.uniforms;
-    mirror.uniforms.up.value.copy(up.set(0, 1, 0).transformDirection(camera.matrixWorldInverse));
+    mirror.uniforms.up.value.copy(up.set(0, 1, -this.slope).normalize().transformDirection(camera.matrixWorldInverse));
     // Wet ground is always below the horizon. Softening spreads it at most a dozen pixels further.
-    const rows = THREE.MathUtils.clamp(Math.ceil((0.5 + up.z / up.y / lens.value.y / 2) * result.height) + 14, 1, result.height);
+    const rows = THREE.MathUtils.clamp(Math.ceil((0.5 + (up.z / up.y + this.steepest) / lens.value.y / 2) * result.height) + 14, 1, result.height);
     this.top = soften.uniforms.top.value = rows / result.height;
     for (const target of [result, spare]) {
       target.scissor.set(0, 0, target.width, rows);

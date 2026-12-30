@@ -13,6 +13,65 @@ const smooth = (from: number, to: number, value: number) => {
 const WALL = 9.4;
 const ROOF = 7.2;
 
+/** Grassy ground, with a corner wherever these lines cross. Squares can be left out. */
+export function land(random: () => number, xs: number[], zs: number[], height: (x: number, z: number) => number, without: (corners: THREE.Vector3[]) => boolean = () => false) {
+  const at: THREE.Vector3[] = [], colors: number[] = [], index: number[] = [], wide = xs.length;
+  const low = new THREE.Color(0x8cb878), high = new THREE.Color(0xa4c084), bare = new THREE.Color(0xb0b48c), shade = new THREE.Color();
+  for (const z of zs) for (const x of xs) {
+    const h = height(x, z);
+    at.push(new THREE.Vector3(x, h, z));
+    shade.copy(low).lerp(high, clamp(h / 60, 0, 1)).lerp(bare, h > 45 || h < -1 ? 0.6 : 0.15 * random());
+    colors.push(shade.r, shade.g, shade.b);
+  }
+  for (let b = 0; b < zs.length - 1; b++) for (let a = 0; a < wide - 1; a++) {
+    const n = b * wide + a;
+    if (!without([n, n + 1, n + wide, n + wide + 1].map((c) => at[c]))) index.push(n, n + wide, n + 1, n + 1, n + wide, n + wide + 1);
+  }
+  const ground = new THREE.BufferGeometry().setFromPoints(at).setIndex(index);
+  ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  ground.setAttribute("uv", new THREE.Float32BufferAttribute(at.flatMap(({ x, z }) => [x / 6, z / 6]), 2));
+  ground.computeVertexNormals();
+  return new THREE.Mesh(ground, city({ vertexColors: true, map: scan("grass", "#566038"), normalMap: bumps("grass"), roughnessMap: bumps("grass"), roughness: 1.1 }, { aged: 0.7, packed: "scan" }));
+}
+
+export interface Tree { x: number; y: number; z: number; size: number }
+/** Each tree is a photograph on three crossed cards, lit from above like the ground around it. They can be split into square patches, so that those out of sight aren't drawn. */
+export function forest(root: THREE.Group, trees: Tree[], patchSize = Infinity) {
+  const cards = [0, 1, 2, 3].map((view) => merge([0, 1, 2, 3, 4, 5].map((n) => {
+    const g = paint(new THREE.PlaneGeometry(5.2, 5.2).translate(0, 2.55, 0).rotateY((n * Math.PI) / 3 + 0.3), 0xffffff, true), { uv, normal } = g.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, ((view % 2) + uv.getX(i) * 0.99 + 0.005) / 2, 1 - (Math.floor(view / 2) + 0.995 - uv.getY(i) * 0.99) / 2);
+      normal.setXYZ(i, normal.getX(i) * 0.12, 0.99, normal.getZ(i) * 0.12);
+    }
+    return g;
+  })));
+  const leaves = city({ map: scan("trees", "rgba(60,72,40,0)"), alphaTest: 0.35, alphaToCoverage: true, roughness: 0.9 }, { aged: 0.3, card: true });
+  const seat = new THREE.Object3D(), tint = new THREE.Color();
+  return cards.flatMap((card, view) => {
+    // The lowest, widest tree does for bushes, so it is the rarest
+    const mine = trees.filter((_, n) => [0, 1, 3, 0, 1, 3, 2][n % 7] === view), patches = new Map<string, (Tree & { n: number })[]>();
+    mine.forEach((tree, n) => {
+      const key = `${Math.floor(tree.x / patchSize)} ${Math.floor(tree.z / patchSize)}`;
+      if (!patches.has(key)) patches.set(key, []);
+      patches.get(key)!.push({ ...tree, n });
+    });
+    return [...patches.values()].map((patch) => {
+      const woods = new THREE.InstancedMesh(card, leaves, patch.length);
+      patch.forEach(({ x, y, z, size, n }, i) => {
+        const wide = size * 1.75;
+        seat.position.set(x, y - 0.25, z);
+        seat.rotation.y = n * 2.4;
+        seat.scale.set(wide, wide * (0.9 + (n % 5) * 0.08), wide);
+        seat.updateMatrix();
+        woods.setMatrixAt(i, seat.matrix);
+        woods.setColorAt(i, tint.setHSL(0.235 + (n % 7) * 0.012, 0.32, 0.5 + (n % 5) * 0.05));
+      });
+      root.add(woods);
+      return woods;
+    });
+  });
+}
+
 /** The country beyond the town: hills, a reservoir, the tunnel and the highway's fittings. */
 export function buildHills(root: THREE.Group, place: Place, { props, lit, concrete, shadows }: Record<"props" | "lit" | "concrete" | "shadows", THREE.BufferGeometry[]>) {
   const random = seeded(88);
@@ -36,32 +95,10 @@ export function buildHills(root: THREE.Group, place: Place, { props, lit, concre
   }
 
   const minX = -560, minZ = -1300, step = 12, wide = 122, deep = 142;
-  const heights: number[] = [];
-  const points: number[] = [], colors: number[] = [], index: number[] = [];
-  const low = new THREE.Color(0x8cb878), high = new THREE.Color(0xa4c084), bare = new THREE.Color(0xb0b48c), shade = new THREE.Color();
-  for (let b = 0; b <= deep; b++) for (let a = 0; a <= wide; a++) {
-    const x = minX + a * step, z = minZ + b * step;
-    const h = height(x, z);
-    heights.push(h);
-    points.push(x, h, z);
-    shade.copy(low).lerp(high, clamp(h / 60, 0, 1)).lerp(bare, h > 45 || h < -1 ? 0.6 : 0.15 * random());
-    colors.push(shade.r, shade.g, shade.b);
-  }
-  const over = (n: number) => Math.abs(points[n * 3]) < 15 && points[n * 3 + 2] < tunnel.from + step && points[n * 3 + 2] > tunnel.to - step;
-  for (let b = 0; b < deep; b++) for (let a = 0; a < wide; a++) {
-    const n = b * (wide + 1) + a;
-    const corners = [n, n + 1, n + wide + 1, n + wide + 2];
-    // Leaves a hole where the ground would hang down into the tunnel, behind the walls around its mouths
-    if (corners.some(over) && Math.min(...corners.map((c) => heights[c])) < ROOF + 2) continue;
-    index.push(n, n + wide + 1, n + 1, n + 1, n + wide + 1, n + wide + 2);
-  }
-  const ground = new THREE.BufferGeometry();
-  ground.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
-  ground.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  ground.setAttribute("uv", new THREE.Float32BufferAttribute(points.flatMap((_, i) => (i % 3 ? [] : [points[i] / 6, points[i + 2] / 6])), 2));
-  ground.setIndex(index);
-  ground.computeVertexNormals();
-  root.add(new THREE.Mesh(ground, city({ vertexColors: true, map: scan("grass", "#566038"), normalMap: bumps("grass"), roughnessMap: bumps("grass"), roughness: 1.1 }, { aged: 0.7, packed: "scan" })));
+  const lines = (from: number, count: number) => Array.from({ length: count + 1 }, (_, n) => from + n * step);
+  const over = ({ x, z }: THREE.Vector3) => Math.abs(x) < 15 && z < tunnel.from + step && z > tunnel.to - step;
+  // Leaves a hole where the ground would hang down into the tunnel, behind the walls around its mouths
+  root.add(land(random, lines(minX, wide), lines(minZ, deep), height, (corners) => corners.some(over) && Math.min(...corners.map(({ y }) => y)) < ROOF + 2));
   root.add(new THREE.Mesh(cover(new THREE.PlaneGeometry(330, 262).rotateX(-Math.PI / 2).translate(205, -1.7, -262), 0x14242a, 11), waves()));
 
   // Tunnel
@@ -136,7 +173,7 @@ export function buildHills(root: THREE.Group, place: Place, { props, lit, concre
   }
 
   // Barriers, lamps and trees along the highway
-  const trees: { x: number; y: number; z: number; size: number }[] = [];
+  const trees: Tree[] = [];
   for (const road of place.roads.filter(place.isFastRoad)) {
     const d = DIRS[road.dir], side = leftOf(road.dir), length = place.lengthOf(road);
     const at = (along: number, out: number) => [place.xs[road.i] + d.x * along + side.x * out, place.zs[road.j] + d.z * along + side.z * out] as const;
@@ -169,33 +206,7 @@ export function buildHills(root: THREE.Group, place: Place, { props, lit, concre
     trees.push({ x, y: height(x, z), z, size: 0.8 + random() * 0.8 });
   }
   for (const { x, y, z, size } of trees.slice(0, 900)) shadows.push(shadow(3 * size, 3 * size, x, z, y + 0.1));
-  // Each tree is a photograph on three crossed cards, lit from above like the ground around it
-  const cards = [0, 1, 2, 3].map((view) => merge([0, 1, 2, 3, 4, 5].map((n) => {
-    const g = paint(new THREE.PlaneGeometry(5.2, 5.2).translate(0, 2.55, 0).rotateY((n * Math.PI) / 3 + 0.3), 0xffffff, true), { uv, normal } = g.attributes;
-    for (let i = 0; i < uv.count; i++) {
-      uv.setXY(i, ((view % 2) + uv.getX(i) * 0.99 + 0.005) / 2, 1 - (Math.floor(view / 2) + 0.995 - uv.getY(i) * 0.99) / 2);
-      normal.setXYZ(i, normal.getX(i) * 0.12, 0.99, normal.getZ(i) * 0.12);
-    }
-    return g;
-  })));
-  const leaves = city({ map: scan("trees", "rgba(60,72,40,0)"), alphaTest: 0.35, alphaToCoverage: true, roughness: 0.9 }, { aged: 0.3, card: true });
-  const seat = new THREE.Object3D(), tint = new THREE.Color();
-  cards.forEach((card, view) => {
-    // The lowest, widest tree does for bushes, so it is the rarest
-    const mine = trees.filter((_, n) => [0, 1, 3, 0, 1, 3, 2][n % 7] === view);
-    const forest = new THREE.InstancedMesh(card, leaves, mine.length);
-    mine.forEach(({ x, y, z, size }, n) => {
-      const wide = size * 1.75;
-      seat.position.set(x, y - 0.25, z);
-      seat.rotation.y = n * 2.4;
-      seat.scale.set(wide, wide * (0.9 + (n % 5) * 0.08), wide);
-      seat.updateMatrix();
-      forest.setMatrixAt(n, seat.matrix);
-      forest.setColorAt(n, tint.setHSL(0.235 + (n % 7) * 0.012, 0.32, 0.5 + (n % 5) * 0.05));
-    });
-    forest.frustumCulled = false;
-    root.add(forest);
-  });
+  const woods = forest(root, trees);
   // Direction signs on gantries over the road
   const gantry = (x: number, z: number, turn: number, zh: string, en: string) => {
     const board = new THREE.MeshBasicMaterial({
@@ -227,4 +238,5 @@ export function buildHills(root: THREE.Group, place: Place, { props, lit, concre
   gantry(28, -420, -Math.PI / 2, "圍村 總站", "Village, Terminus");
   gantry(330, -700, 0, "總站", "Terminus");
   gantry(330, -470, Math.PI, "獅嶺隧道", "Lion Ridge Tunnel");
+  return woods;
 }

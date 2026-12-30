@@ -7,7 +7,7 @@ npm test         # check the rules
 npm run build    # check the types and build into dist
 ```
 
-The tests also play 60 whole shifts with automatic drivers on both routes, and print what they earned. Look at those numbers after changing fares, tips, traffic or handling, as they show whether the game has become easier or harder.
+The tests also play 90 whole shifts with automatic drivers across the three routes, and print what they earned. Look at those numbers after changing fares, tips, traffic or handling, as they show whether the game has become easier or harder.
 
 Every push and pull request is tested and built. Anything pushed to `main` is published if that passes.
 
@@ -24,7 +24,7 @@ Every push and pull request is tested and built. Anything pushed to `main` is pu
 | `src/main.ts` | The game loop, controls, camera and labels over the street |
 | `src/screens.ts`, `src/lessons.ts`, `src/loader.ts` | Menus, what new drivers are told, and the loading screen |
 | `src/map.ts`, `src/card.ts` | The street map, speed display and the picture to share |
-| `src/city.ts`, `src/hills.ts`, `src/landmarks.ts`, `src/signs.ts` | Streets, countryside, landmarks and neon |
+| `src/city.ts`, `src/hills.ts`, `src/island.ts`, `src/landmarks.ts`, `src/signs.ts` | Streets, countryside, tram tracks, landmarks and neon |
 | `src/bodies.ts`, `src/vehicles.ts` | Vehicles |
 | `src/figures.ts`, `src/people.ts` | What people look like, and how they walk, wait and wave |
 | `src/stage.ts`, `src/materials.ts`, `src/shading.ts`, `src/scans.ts`, `src/textures.ts` | Light, rain, wet reflections and surfaces |

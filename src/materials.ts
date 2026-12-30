@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { Place } from "./plan.ts";
+import { EASE, type Place } from "./plan.ts";
 import { bumps, scan } from "./scans.ts";
 import { beamTexture, glowTexture, shadowTexture } from "./textures.ts";
 
 /** The ground covered by the light map, as x, z, width and depth. */
 const AREA = new THREE.Vector4(0, 0, 1, 1);
 const MAP = 1024;
+/** Where the ground climbs, as where each slope starts and ends and how steep it is. */
+const SLOPES = Array.from({ length: 4 }, () => new THREE.Vector4());
 
 /** A picture of the city from above holding the coloured light that signs and lamps throw on their surroundings. */
 class LightMap {
@@ -24,7 +26,8 @@ class LightMap {
   }
 
   /** Starts again in the dark, covering a new place. */
-  reset({ edge }: Place) {
+  reset({ edge, slopes = [] }: Place) {
+    SLOPES.forEach((slope, n) => (slopes[n] ? slope.set(slopes[n].from, slopes[n].to, slopes[n].rise / (slopes[n].to - slopes[n].from - EASE), 0) : slope.set(0, 0, 0, 0)));
     AREA.set(edge.minX - 30, edge.minZ - 30, edge.maxX - edge.minX + 60, edge.maxZ - edge.minZ + 60);
     this.ctx.globalCompositeOperation = "source-over";
     this.ctx.fillStyle = "#000";
@@ -57,7 +60,7 @@ export const soaking = { value: 1 };
 export const daylight = { value: 0 };
 /** The flashing lamp of a speed check. A real light would have every material rebuilt whenever it came or went. */
 export const siren = { at: { value: new THREE.Vector3() }, tint: { value: new THREE.Color(0, 0, 0) } };
-const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, soaking, daylight, siren: siren.at, sirenTint: siren.tint };
+const shared = { lightMapTop: { value: lights.texture }, lightArea: { value: AREA }, slopes: { value: SLOPES }, soaking, daylight, siren: siren.at, sirenTint: siren.tint };
 
 /** As wet as can be whatever the weather, for the sea and lakes. */
 const WATER = 9;
@@ -103,7 +106,15 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared, { wetness: { value: wet }, glowAmount: { value: glow }, tinge: { value: tinge }, aged: { value: aged }, worn: { value: worn } });
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vPlace;\nvarying float vUp;")
+      .replace("#include <common>", `#include <common>
+        varying vec3 vPlace;
+        varying float vUp;
+        varying float vAbove;
+        uniform vec4 slopes[4];
+        float climbed(float along) {
+          float eased = clamp(along, 0.0, ${EASE}.0);
+          return eased * eased / ${EASE * 2}.0 + max(along - ${EASE}.0, 0.0);
+        }`)
       .replace("#include <project_vertex>", `#include <project_vertex>
         vec4 placed = vec4(transformed, 1.0);
         vec3 upward = objectNormal;
@@ -112,12 +123,15 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
           upward = mat3(instanceMatrix) * upward;
         #endif
         vPlace = (modelMatrix * placed).xyz;
+        vAbove = vPlace.y;
+        for (int i = 0; i < 4; i++) vAbove -= slopes[i].z * (climbed(vPlace.z - slopes[i].x) - climbed(vPlace.z - slopes[i].y + ${EASE}.0));
         vUp = normalize(mat3(modelMatrix) * upward).y;`);
     if (packed) shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_maps>", PACKED_BUMPS);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
         varying vec3 vPlace;
         varying float vUp;
+        varying float vAbove;
         uniform sampler2D lightMapTop;
         uniform vec4 lightArea;
         uniform float wetness, glowAmount, tinge, soaking, aged, worn;
@@ -152,7 +166,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
         ${lamplit ? "totalEmissiveRadiance *= diffuseColor.rgb;" : ""}
         vec3 spill = texture2D(lightMapTop, (vPlace.xz - lightArea.xy) / lightArea.zw).rgb;
         spill = mix(vec3(dot(spill, vec3(0.3, 0.59, 0.11))), spill, tinge);
-        totalEmissiveRadiance += diffuseColor.rgb * spill * glowAmount * 1.9 * exp(-max(vPlace.y - 1.0, 0.0) / 9.0);`)
+        totalEmissiveRadiance += diffuseColor.rgb * spill * glowAmount * 1.9 * exp(-max(vAbove - 1.0, 0.0) / 9.0);`)
       .replace("#include <fog_fragment>", `#include <fog_fragment>
         gl_FragColor.a += soaked * mix(0.4, 1.0, puddle);`);
     shader.fragmentShader = shader.fragmentShader.replace("#include <lights_fragment_begin>", `#include <lights_fragment_begin>

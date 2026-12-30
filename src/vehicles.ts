@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { CREAM, DOOR, DRESSED, RED, decalMaterial, decker, doorLeaf, minibus, sedan, soft, van, type Look, type Parts } from "./bodies.ts";
+import { CREAM, DOOR, DRESSED, RED, decalMaterial, decker, doorLeaf, minibus, sedan, soft, tram, van, type Look, type Parts } from "./bodies.ts";
 import { box, city, daylight, mats, merge, paint, sendOnly, shadow, siren, tube } from "./materials.ts";
 import { DRIVER, OFFICER, lookOf, statue } from "./figures.ts";
-import type { PlaceId } from "./plan.ts";
+import type { Place, PlaceId } from "./plan.ts";
 import type { Sight } from "./sight.ts";
 import { SEATS, type Sim } from "./sim.ts";
 import { minibusBoard, minibusCard } from "./textures.ts";
@@ -10,28 +10,34 @@ import { CARS, type Car, type CarKind } from "./traffic.ts";
 
 const LOOKS: Record<CarKind, (place: PlaceId) => Look> = {
   // Taxis are red in town and green in the New Territories
-  taxi: (place) => sedan(place === "kowloon" ? "red" : "green"), car: () => sedan("car"), van, decker, rival: () => minibus(false),
+  taxi: (place) => sedan(place === "hills" ? "green" : "red"), car: () => sedan("car"), van, decker, rival: () => minibus(false), tram,
 };
 const PAINTS = [0xb9bcc0, 0x15171a, 0x23344f, 0x6b7075, 0x541419, 0xd8d6ce, 0x1d3529].map((color) => new THREE.Color(color));
+/** Most trams are wrapped in somebody's colours. */
+const TRAMS = [0x11563a, 0x8f1f1c, 0x11563a, 0xc9951f, 0x1f4a86].map((color) => new THREE.Color(color));
 const BRAKES = [new THREE.Color(0.3, 0.006, 0.008), new THREE.Color(1.9, 0.02, 0.05)];
 
 /** Light on the road ahead of a vehicle whose front is this far from its middle. */
 const beam = (front: number, wide = 5.4, long = 13, bright = 1) => paint(new THREE.PlaneGeometry(wide, long).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.045, front + long / 2 - 0.3), new THREE.Color(0.3, 0.27, 0.21).multiplyScalar(bright), true);
 
-/** The colour of the nth car or van. */
-const paintOf = (kind: CarKind, n: number) => PAINTS[(n * 3 + (kind === "van" ? 5 : 0)) % PAINTS.length];
+/** The colour of the nth car, van or tram. */
+const paintOf = (kind: CarKind, n: number) => kind === "tram" ? TRAMS[n % TRAMS.length] : PAINTS[(n * 3 + (kind === "van" ? 5 : 0)) % PAINTS.length];
 
 /** Everybody else on the road. */
 export class Cars {
   private sets = new Map<CarKind, { meshes: THREE.InstancedMesh[]; tail: THREE.InstancedMesh; paint: THREE.InstancedMesh }>();
   private seat = new THREE.Object3D();
 
-  constructor(scene: THREE.Scene, cars: Car[], place: PlaceId) {
+  private place: Place;
+
+  constructor(scene: THREE.Scene, cars: Car[], place: Place) {
+    this.place = place;
+    this.seat.rotation.order = "YXZ";
     const decal = decalMaterial();
     for (const kind of Object.keys(LOOKS) as CarKind[]) {
       const count = cars.filter((c) => c.kind === kind).length;
       if (!count) continue;
-      const look = LOOKS[kind](place), { length, width } = CARS[kind];
+      const look = LOOKS[kind](place.id), { length, width } = CARS[kind];
       const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
         const mesh = new THREE.InstancedMesh(geometry, material, count);
         mesh.frustumCulled = false;
@@ -43,7 +49,7 @@ export class Cars {
         add(merge(look.decal), decal), add(beam(length / 2), mats.beam),
       ];
       const tail = add(merge(look.tail), new THREE.MeshBasicMaterial());
-      if (kind === "car" || kind === "van") for (let i = 0; i < count; i++) meshes[1].setColorAt(i, paintOf(kind, i));
+      if (kind === "car" || kind === "van" || kind === "tram") for (let i = 0; i < count; i++) meshes[1].setColorAt(i, paintOf(kind, i));
       // Made now, as there may be none in sight at first
       for (let i = 0; i < count; i++) tail.setColorAt(i, BRAKES[0]);
       // Every part of a car is in the same place
@@ -71,8 +77,9 @@ export class Cars {
       // Big enough to include the light it throws ahead
       if (!sight.seesNear(car.x, car.z, 18)) continue;
       drawn.set(car.kind, i + 1);
-      seat.position.set(car.x, 0, car.z);
-      seat.rotation.set(0, car.heading, car.dazed > 0 ? Math.sin(time * 30) * 0.03 * car.dazed : 0);
+      const { y, pitch, roll } = this.place.stand(car.z, car.heading, CARS[car.kind].length * 0.3);
+      seat.position.set(car.x, y, car.z);
+      seat.rotation.set(pitch, car.heading, roll + (car.dazed > 0 ? Math.sin(time * 30) * 0.03 * car.dazed : 0));
       seat.updateMatrix();
       set.tail.setMatrixAt(i, seat.matrix);
       set.tail.setColorAt(i, BRAKES[Number(car.braking)]);
@@ -113,6 +120,7 @@ export class Minibus {
 
   constructor(scene: THREE.Scene) {
     const look = minibus(true);
+    this.root.rotation.order = "YXZ";
     const cabin = this.cabin;
     const glass = new THREE.MeshStandardMaterial({ color: 0x142023, roughness: 0.055, metalness: 0.1, envMapIntensity: 3.5, transparent: true, opacity: 0.6, depthWrite: false });
     const body = merge(look.paint);
@@ -195,9 +203,10 @@ export class Minibus {
     return this.root.localToWorld(new THREE.Vector3(1.3, 0, 1.2));
   }
 
-  update({ bus, doors, riders, isBeeping }: Sim, braking: boolean, time: number, dt: number) {
-    this.root.position.set(bus.x, 0, bus.z);
-    this.root.rotation.y = bus.heading;
+  update({ bus, doors, riders, isBeeping, place }: Sim, braking: boolean, time: number, dt: number) {
+    const { y, pitch, roll } = place.stand(bus.z, bus.heading, 2.1);
+    this.root.position.set(bus.x, y, bus.z);
+    this.root.rotation.set(pitch, bus.heading, roll);
     const pace = bus.forward;
     const push = dt > 0 ? (pace - this.last) / dt : 0;
     this.last = pace;

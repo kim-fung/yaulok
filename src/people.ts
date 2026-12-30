@@ -146,7 +146,8 @@ export class People {
     const bounce = wave ? Math.sin(time * 7.5 + own) : 0, jump = Math.max(0, bounce) * 0.11;
     const squash = 1 + (stride ? 0.02 * Math.cos(stride * 2) : wave ? 0.05 * bounce : 0.012 * Math.sin(time * 2.4 + own));
     const scale = SIZE * look.tall * size;
-    seat.position.set(x, 0.16 + (stride ? Math.abs(step) * 0.05 : jump) * scale, z);
+    const ground = this.sight.high(z);
+    seat.position.set(x, ground + 0.16 + (stride ? Math.abs(step) * 0.05 : jump) * scale, z);
     const facing = heading + idle * (((seed * 29) % 21) / 50 - 0.2);
     // Short legs make for a waddle
     seat.rotation.set(0, facing + step * 0.08, step * 0.075, "YXZ");
@@ -159,7 +160,7 @@ export class People {
       limb.updateMatrix();
       return matrix.multiplyMatrices(body, limb.matrix);
     };
-    this.put("blob", WHITE, on(0, (0.16 - seat.position.y) / (scale * squash), 0, 0, 0, 0));
+    this.put("blob", WHITE, on(0, (ground + 0.16 - seat.position.y) / (scale * squash), 0, 0, 0, 0));
     this.put("hips", look.legs, body);
     this.put("shirt", look.shirt, body);
 

@@ -17,7 +17,7 @@ const voices = (): Plugin => ({
         response.setHeader("Cache-Control", "no-store");
         return response.end(readFileSync(folder + wanted));
       }
-      const name = /^\/((?:kerb|kowloon-\d|hills-\d)-[a-z0-9]{1,20})$/.exec(request.url ?? "")?.[1];
+      const name = /^\/((?:kerb|kowloon-\d|hills-\d|island-\d)-[a-z0-9]{1,20})$/.exec(request.url ?? "")?.[1];
       if (request.method !== "POST" || !name) return next();
       // Other websites open in the same browser may not save here
       if (request.headers.origin !== `http://${request.headers.host}`) {

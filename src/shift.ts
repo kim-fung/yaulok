@@ -29,5 +29,5 @@ export function dailyShift(date: Date): Shift {
   let seed = 2166136261;
   for (const c of daily) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
   seed >>>= 0;
-  return { ...newShift(seed % 3 === 0 ? "hills" : "kowloon", seed), daily };
+  return { ...newShift((["hills", "island", "kowloon"] as const)[seed % 3], seed), daily };
 }

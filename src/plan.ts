@@ -17,7 +17,7 @@ export const clamp = (value: number, low: number, high: number) => Math.max(low,
 export const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 
 /** A landmark in the middle of a sentence. Streets go without "the". */
-export const the = (name: string) => (name.endsWith("Street") ? name : `the ${name}`);
+export const the = (name: string) => (name.endsWith("Street") ? name : `the ${name.replace(/^The /, "")}`);
 
 /** Headings turn anticlockwise from +z, so each direction is a left turn from the one before. */
 export const DIRS = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }] as const;
@@ -43,7 +43,12 @@ export interface Landmark {
   at: { block: [i: number, j: number]; side: Side } | (Road & { along: number });
 }
 
-export type PlaceId = "kowloon" | "hills";
+/** A stretch where every road going up or down the map climbs together, so that the streets across it stay level. */
+export interface Slope { from: number; to: number; rise: number }
+/** Metres over which a slope starts and ends. */
+export const EASE = 8;
+
+export type PlaceId = "kowloon" | "hills" | "island";
 interface Plan {
   id: PlaceId;
   name: string;
@@ -61,6 +66,9 @@ interface Plan {
   /** Where the first passengers want to go. */
   first: number;
   tunnel?: { x: number; from: number; to: number };
+  slopes?: Slope[];
+  /** The loop that trams go round, and how many there are. */
+  trams?: { route: Road[]; count: number };
   /** Seconds in a shift, and how many groups wait at once. */
   shift: number;
   queues: number;
@@ -166,13 +174,28 @@ function lay(plan: Plan) {
   }
   for (const at of plan.laybys ?? []) spots.push(along(at, spots.length));
 
+  const slopes = plan.slopes ?? [];
+  const climbed = (along: number) => (along <= 0 ? 0 : along < EASE ? along ** 2 / (2 * EASE) : along - EASE / 2);
+  /** How high the ground is, which depends only on how far down the map it is. */
+  const high = (z: number) => slopes.reduce((sum, { from, to, rise }) => sum + (rise / (to - from - EASE)) * (climbed(z - from) - climbed(z - to + EASE)), 0);
+  /** How steeply it climbs towards +z. */
+  const grade = (z: number) => slopes.reduce((sum, { from, to, rise }) => sum + (rise / (to - from - EASE)) * (clamp((z - from) / EASE, 0, 1) - clamp((z - to + EASE) / EASE, 0, 1)), 0);
+  /** How something with wheels this far from its middle sits on the ground. */
+  function stand(z: number, heading: number, reach: number) {
+    if (!slopes.length) return { y: 0, pitch: 0, roll: 0 };
+    const on = Math.cos(heading) * reach, front = high(z + on), back = high(z - on);
+    return { y: (front + back) / 2, pitch: -Math.atan((front - back) / (2 * reach)), roll: -Math.atan(grade(z) * Math.sin(heading)) };
+  }
+
   const [si, sj] = plan.start;
   const start = { x: xs[si] - 5.2, z: zs[sj] - HALF - 6 };
   const firstSpot = spots.filter((s) => s.nx === 1 && s.x === xs[si] - HALF && s.z < start.z - 15).reduce((a, b) => (b.z > a.z ? b : a));
 
   return {
     ...plan, link, lengthOf, lights, solids, surface, blocks, stops, spots, kerb, start, firstSpot, beside, along,
-    isFastRoad: fastRoad,
+    isFastRoad: fastRoad, high, grade, stand,
+    /** The steepest that any road gets. */
+    steepest: Math.max(0, ...slopes.map(({ from, to, rise }) => rise / (to - from - EASE))),
     isFast: (x: number, z: number) => quick.some((s) => inside(s, x, z)),
     inTunnel: (x: number, z: number, margin = 0) => Boolean(plan.tunnel && Math.abs(x - plan.tunnel.x) < 12 && z < plan.tunnel.from - margin && z > plan.tunnel.to + margin),
     edge: { minX: xs[0] - HALF, maxX: xs[xs.length - 1] + HALF, minZ: zs[0] - HALF, maxZ: zs[zs.length - 1] + HALF },
@@ -188,6 +211,9 @@ const grid = (i0: number, i1: number, j0: number, j1: number): Road[] => {
   }
   return roads;
 };
+
+/** A run of roads that carry straight on. */
+const run = (i: number, j: number, dir: number, count: number): Road[] => Array.from({ length: count }, (_, n) => ({ i: i + DIRS[dir].x * n, j: j + DIRS[dir].z * n, dir }));
 
 const HIGHWAY: Road[] = [{ i: 1, j: 2, dir: 0 }, { i: 1, j: 2, dir: 1 }, { i: 2, j: 2, dir: 1 }, { i: 3, j: 2, dir: 1 }, { i: 4, j: 1, dir: 0 }];
 
@@ -228,5 +254,28 @@ export const PLACES: Record<PlaceId, Place> = {
     ],
     start: [1, 5], first: 0, tunnel: { x: 0, from: -80, to: -270 },
     shift: 300, queues: 14, cars: 40, perDollar: 38, far: 420, patience: 95, ranks: [450, 900, 1400, 2000],
+  }),
+  // The harbour is to the north, and streets climb away from it
+  island: lay({
+    id: "island", name: "Hong Kong Island", zh: "香港島",
+    xs: [-168, -84, 0, 84, 168], zs: [-156, -90, 0, 90, 180, 380, 450],
+    roads: [...grid(0, 4, 0, 4), { i: 0, j: 4, dir: 0 }, ...run(0, 5, 1, 2), ...grid(2, 3, 5, 6), { i: 3, j: 4, dir: 0 }],
+    // Each block's corner buildings stand on the level
+    slopes: [{ from: -66.5, to: -23.5, rise: 6 }, { from: 23.5, to: 66.5, rise: 6.5 }, { from: 113.5, to: 156.5, rise: 7 }, { from: 204, to: 356, rise: 26 }],
+    trams: { count: 5, route: [...run(1, 1, 1, 3), { i: 4, j: 1, dir: 2 }, { i: 4, j: 0, dir: 3 }, { i: 3, j: 0, dir: 0 }, ...run(3, 1, 3, 3), { i: 0, j: 1, dir: 2 }, { i: 0, j: 0, dir: 1 }, { i: 1, j: 0, dir: 0 }] },
+    landmarks: [
+      { name: "Tram Depot", zh: "電車廠", mark: "電", color: "#5fe08a", at: { block: [0, 0], side: "s" } },
+      { name: "Big Wheel", zh: "摩天輪", mark: "輪", color: "#7ad0ff", at: { i: 2, j: 0, dir: 1, along: 42 } },
+      { name: "Dried Fish Street", zh: "海味街", mark: "味", color: "#ff9b3d", at: { block: [3, 1], side: "n" } },
+      { name: "Tea House", zh: "茶樓", mark: "茶", color: "#ffd84a", at: { block: [1, 2], side: "n" } },
+      { name: "Cat Street", zh: "摩羅街", mark: "古", color: "#ff7eb6", at: { block: [0, 2], side: "s" } },
+      { name: "Escalator", zh: "半山扶梯", mark: "梯", color: "#46d9c8", at: { block: [2, 3], side: "n" } },
+      { name: "University", zh: "大學", mark: "學", color: "#ff6a5a", at: { block: [3, 3], side: "s" } },
+      { name: "The Peak", zh: "山頂", mark: "山", color: "#b98cff", at: { block: [2, 5], side: "n" } },
+    ],
+    laybys: [
+      { i: 0, j: 4, dir: 0, along: 85 }, { i: 0, j: 5, dir: 1, along: 52 }, { i: 1, j: 5, dir: 1, along: 42 }, { i: 3, j: 5, dir: 2, along: 70 }, { i: 3, j: 4, dir: 0, along: 110 },
+    ],
+    start: [2, 3], first: 3, shift: 240, queues: 13, cars: 34, perDollar: 22, far: 130, patience: 60, ranks: [380, 760, 1200, 1700],
   }),
 };

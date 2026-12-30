@@ -13,14 +13,25 @@ export interface Sign {
   color: string; power: number;
   /** The way round it, for signs that aren't rectangles. */
   outline?: number[][];
+  /** Set for signs in a picture of their own, which only one place needs. */
+  sheet?: string;
 }
 export const SIGNS: Sign[] = list;
 
 /** The light is stored at an eighth of its strength. */
 const FULL = 8;
-export const signMaterial = city({ map: scan("signs", "#2c2622"), emissiveMap: scan("signs-light", "#000"), emissive: 0xffffff, emissiveIntensity: FULL, vertexColors: true, roughness: 0.55 }, { glow: 0.5 });
+const drawn = (sheet: string, strength: number) => city({ map: scan(sheet, "#2c2622"), emissiveMap: scan(`${sheet}-light`, "#000"), emissive: 0xffffff, emissiveIntensity: strength, vertexColors: true, roughness: 0.55 }, { glow: 0.5 });
+export const signMaterial = drawn("signs", FULL);
+const sheets = new Map<string, THREE.MeshStandardMaterial>();
+/** What to draw a sign with. Pictures that only one place needs aren't fetched until someone goes there. */
+export function materialOf({ sheet }: Sign) {
+  if (!sheet) return signMaterial;
+  if (!sheets.has(sheet)) sheets.set(sheet, drawn(sheet, signMaterial.emissiveIntensity));
+  return sheets.get(sheet)!;
+}
+export const isSign = (material: THREE.Material) => material === signMaterial || [...sheets.values()].some((sheet) => sheet === material);
 /** Tubes pale as the sky brightens. By day most are off, and the paint shows. */
-export const setSigns = (daylight: number) => { signMaterial.emissiveIntensity = FULL * (1 - 0.92 * daylight); };
+export const setSigns = (daylight: number) => { for (const material of [signMaterial, ...sheets.values()]) material.emissiveIntensity = FULL * (1 - 0.92 * daylight); };
 
 const shapeOf = ({ outline = [] }: Sign, w: number, h: number, side: number) => new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(side * (x - 0.5) * w, (0.5 - y) * h)));
 

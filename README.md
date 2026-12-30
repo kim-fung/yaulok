@@ -14,15 +14,17 @@ It works on phones and computers, with nothing to install.
 
 ## What's in it
 
-- **Two routes.** Three minutes around Kowloon, or five through a tunnel and along the highway to a village terminus in the New Territories.
+- **Three routes.** Three minutes around Kowloon, five through a tunnel and along the highway to a village terminus in the New Territories, or four on Hong Kong Island, among the trams and up the hill to the Peak.
 - **Eight missions.** Carry soup without spilling it, catch the last ferry, or get everyone home through a typhoon.
 - **Combos.** Neat stops, quick drop-offs, near misses and full buses in a row double your tips, then triple them.
-- **Regulars.** Four people have stories that move on each time you get them where they are going, and each leaves you a present at the end.
+- **Regulars.** Six people have stories that move on each time you get them where they are going, and each leaves you a present at the end.
 - **A garage.** Spend your takings on the engine, brakes, paint, horns and destination boards.
 - **Today's shift.** The same streets, weather and passengers for everyone, new every day.
 - **A chatty radio.** What the other drivers say about police and crowds is true.
 
 ![Driving through the New Territories at first light, with hills ahead and a floating restaurant by the water](docs/hills.jpg)
+
+![Overtaking a green tram on Hong Kong Island at dusk, under neon signs and overhead wires](docs/island.jpg)
 
 <p align="center">
   <img src="docs/phone.jpg" width="31%" alt="Playing on a phone, with buttons to steer, brake and go" />
@@ -56,7 +58,8 @@ Your first shift shows you how as you go, and its clock waits until someone gets
 - Over 80 km/h the speed display beeps and tips fall fast. Police checks fine you $80 for going over 50 in town, or over 80 on the highway.
 - People with a name on a gold label are regulars. They wait longer and tip well.
 - Rival minibuses take passengers who are left waiting.
-- The New Territories open once you have earned $400.
+- The New Territories open once you have earned $400, and Hong Kong Island at $1,500.
+- On the Island, a full bus slows down uphill. Trams can't steer around you, and they stop often.
 
 </details>
 

@@ -161,6 +161,8 @@ const KNOWN: Record<string, Look> = {
   kit: plain({ hair: "spiky", shirt: 0x2f918c, legs: 0x3f5f8e, shoes: 0xf2ede4, extras: [["glasses", c(0x2a2422)], ["cap", c(0xf0b73f)], ["pack", c(0xe2604f)]], tall: 1.05 }),
   lam: plain({ hair: "tail", skin: 0xf6cfae, shirt: 0x7cc0d8, legs: 0x3a5286, shoes: 0xf2ede4, long: true, extras: [["coat", c(0xfafaf6)], ["glasses", c(0x8a3a4a)]] }),
   shing: plain({ hair: "bald", hairColor: 0xd6d3cd, skin: 0xe2a97f, shirt: 0xf3ede2, legs: 0x5a4a3e, shoes: 0x6a4630, long: true, extras: [["coat", c(0x8a5a3a)], ["tash", c(0xe4e1da)], ["glasses", c(0x3a3230)]], tall: 0.98 }),
+  ho: plain({ hair: "neat", hairColor: 0xc9c6c0, skin: 0xf0bf98, shirt: 0x2f7a56, legs: 0x3a3a40, shoes: 0x3a3a40, long: true, extras: [["cap", c(0x1f5a40)], ["collar", c(0xffffff)]], tall: 0.97 }),
+  yan: plain({ hair: "bunches", skin: 0xf3c7a2, shirt: 0xf0b73f, legs: 0xf3c7a2, shoes: 0xc8443a, extras: [["skirt", c(0x4a3a86)], ["pack", c(0x5a9bd4)], ["glasses", c(0x8a3a4a)]], tall: 0.98 }),
 };
 export const DRIVER = plain({ hair: "neat", hairColor: 0x6a645e, shirt: 0x8fc0e4, legs: 0x2b3a55, extras: [["cap", c(0x2b3a55)], ["collar", c(0xffffff)], ["tash", c(0x6a645e)]] });
 export const OFFICER = plain({ hair: "neat", shirt: 0x9fc4ea, legs: 0x1d2740, long: true, extras: [["cap", c(0x1d2740)], ["collar", c(0xffffff)]], tall: 1.05 });

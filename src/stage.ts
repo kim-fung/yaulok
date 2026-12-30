@@ -139,6 +139,7 @@ export class Stage {
   private pace: Pace;
   private finishing: Pass[];
   private plain = new OutputPass();
+  private reflections: Reflections;
 
   constructor(canvas: HTMLCanvasElement, level = 0) {
     this.measure();
@@ -158,13 +159,15 @@ export class Stage {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
     this.composer = new EffectComposer(renderer, target);
     const shading = new SoftShading(camera), reflections = new Reflections(camera, shading), glow = new Glow(0.18, 0.38, 1.25);
+    this.reflections = reflections;
     this.finishing = [shading, reflections, glow, new FinishPass(camera, shading, reflections, glow, fog)];
     this.plain.needsSwap = false;
     for (const pass of [new RenderPass(scene, camera), ...this.finishing, this.plain]) this.composer.addPass(pass);
     this.resize();
   }
 
-  setMood(time: Time, weather: Weather, town = true) {
+  /** The view is how far away things fade out on a clear-ish night, in metres. */
+  setMood(time: Time, weather: Weather, town = true, view = 480) {
     const light = LIGHTS[time], { rain, wet, reach } = WEATHER[weather], clear = weather === "clear";
     const { map, turn, shown, haze, thick } = this.sky.material.uniforms;
     const [x, , z] = light.from;
@@ -176,7 +179,7 @@ export class Stage {
     thick.value = weather === "mist" ? 1 : 0;
     this.fog.color.copy(haze.value);
     this.fog.near = 60 * reach * reach;
-    this.fog.far = (town ? 480 : 760) * reach;
+    this.fog.far = view * reach;
     this.air.color.setHex(light.above);
     this.air.groundColor.setHex(light.below);
     this.power = light.power * (clear ? 1 : 0.85);
@@ -254,7 +257,8 @@ export class Stage {
     await Promise.race([built, new Promise((done) => setTimeout(done, 5000))]);
   }
 
-  render(time: number, vx: number, vz: number, sheltered = false, dt = 0) {
+  render(time: number, vx: number, vz: number, sheltered = false, dt = 0, slope = 0, steepest = 0) {
+    Object.assign(this.reflections, { slope, steepest });
     this.rain.visible = this.falling > 0 && !sheltered;
     this.flash = Math.max(0, this.flash - dt * 2.6);
     // Nothing from the sky reaches the inside of a tunnel

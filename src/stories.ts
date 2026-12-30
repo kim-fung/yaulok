@@ -51,6 +51,24 @@ export const REGULARS: Regular[] = [
       { ride: ["The doctor's told me no more night buses. This is my last one.", "I've ridden with every driver on this route, you know.", "You're the only one I'd let drive my wife."], bye: "I painted this board myself in 1978. It's yours now. Look after it." },
     ],
   },
+  {
+    id: "ho", name: "Uncle Ho", zh: "何叔", place: "island", dest: 0, gift: "bell",
+    chapters: [
+      { ride: ["Tram Depot, please. Yes, a tram driver on a minibus.", "Don't tell the trams. They're sensitive."], bye: "Early! Trams are never early." },
+      { ride: ["You take that hill at fifty? My tram would faint.", "A boy used to wave at me every morning. Six years. Then he stopped."], bye: "Grew up, I suppose. They do that." },
+      { ride: ["They're retiring number 88. We started the same week, her and me.", "She squeaks on the corner by the harbour. Only for me."], bye: "One more week, the two of us." },
+      { ride: ["A museum's taken number 88. Guess who came to fetch her?", "The boy who used to wave. He runs the place now!", "He says she needs someone who understands the squeak. I start on Monday."], bye: "They let me keep her bell. Give it a good home." },
+    ],
+  },
+  {
+    id: "yan", name: "Yan Yan", zh: "欣欣", place: "island", dest: 6, gift: "stars",
+    chapters: [
+      { ride: ["University, please! Lecture in ten minutes, and no breakfast.", "I'm the first in my family to go. Dad told the fishmonger. Twice."], bye: "Made it! Probably!" },
+      { ride: ["I'm mapping every star you can see from here. There are twelve.", "I've found eleven."], bye: "Look up for me when you stop." },
+      { ride: ["They failed my star map. Too many street lights, they said.", "So tonight I'm going up the Peak, with a flask and my dad."], bye: "He's bringing fish balls. Obviously." },
+      { ride: ["The clouds cleared at three in the morning. All twelve!", "Dad found a thirteenth. It was a plane.", "I put it on the map anyway, and they gave me top marks."], bye: "Thirteen stars, for your bus. One of them moves." },
+    ],
+  },
 ];
 
 export const regular = (id: string) => REGULARS.find((r) => r.id === id)!;

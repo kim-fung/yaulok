@@ -1,4 +1,5 @@
 import { DIRS } from "./plan.ts";
+import { tramLine } from "./traffic.ts";
 import type { Sim } from "./sim.ts";
 import { HK_FONT } from "./textures.ts";
 
@@ -11,6 +12,7 @@ export class StreetMap {
   /** How wide it is on the page, as asking every time would make the browser lay the page out again. */
   private wide = 0;
   private due = 0;
+  private tracks?: { x: number; z: number }[];
 
   constructor(canvas: HTMLCanvasElement, resized: () => void) {
     this.canvas = canvas;
@@ -48,6 +50,7 @@ export class StreetMap {
     ctx.fillRect(EDGE.minX - MARGIN, EDGE.minZ - MARGIN, WIDTH, HEIGHT);
     ctx.fillStyle = "#17344e";
     if (id === "kowloon") ctx.fillRect(EDGE.minX - MARGIN, EDGE.maxZ + 4, WIDTH, MARGIN);
+    else if (id === "island") ctx.fillRect(EDGE.minX - MARGIN, EDGE.minZ - MARGIN, WIDTH, MARGIN - 4);
     else {
       ctx.beginPath();
       ctx.ellipse(205, -262, 150, 118, 0, 0, 7);
@@ -62,6 +65,14 @@ export class StreetMap {
       ctx.lineTo(xs[i + DIRS[dir].x], zs[j + DIRS[dir].z]);
     }
     ctx.stroke();
+    if (sim.place.trams) {
+      ctx.strokeStyle = "#3fae7c";
+      ctx.lineWidth = 3 * unit;
+      ctx.beginPath();
+      for (const { x, z } of (this.tracks ??= tramLine(sim.place))) ctx.lineTo(x, z);
+      ctx.closePath();
+      ctx.stroke();
+    }
     if (tunnel) {
       ctx.strokeStyle = "#191524";
       ctx.lineWidth = 4 * unit;
@@ -90,7 +101,7 @@ export class StreetMap {
     }
     const wanted = sim.wanted();
     landmarks.forEach(({ mark, color }, i) => {
-      const x = stops[i].x - stops[i].nx * 10, z = stops[i].z - stops[i].nz * (mark === "船" ? -8 : 10);
+      const x = stops[i].x - stops[i].nx * 10, z = stops[i].z - stops[i].nz * (mark === "船" || mark === "輪" ? -8 : 10);
       const size = (wanted[i] ? 16 : 13) * unit;
       ctx.fillStyle = wanted[i] ? color : "#2b2538";
       ctx.strokeStyle = color;

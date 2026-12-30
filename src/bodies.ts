@@ -605,5 +605,42 @@ export function decker(): Look {
   return look;
 }
 
+/** A narrow double-deck tram, which draws its power from a wire. */
+export function tram(): Look {
+  const look = blank();
+  const levels: Level[] = [
+    [0.3, 0.86, 4.2, -4.2, 0.3], [0.42, 0.95, 4.38, -4.38, 0.38], [1.18, 0.98, 4.44, -4.44, 0.42], [1.22, 0.98, 4.44, -4.44, 0.42], [2.04, 0.98, 4.44, -4.44, 0.42], [2.08, 0.98, 4.44, -4.44, 0.42], [2.76, 0.98, 4.44, -4.44, 0.42],
+    [2.8, 0.98, 4.44, -4.44, 0.42], [3.52, 0.97, 4.42, -4.42, 0.42], [3.56, 0.97, 4.42, -4.42, 0.42], [3.82, 0.94, 4.36, -4.36, 0.42], [3.98, 0.82, 4.2, -4.2, 0.4], [4.06, 0.5, 3.8, -3.8, 0.3],
+  ];
+  const posts = Array.from({ length: 8 }, (_, i) => -3.85 + i * 1.1);
+  const skin = hull(levels, {
+    sides: posts.flatMap((z) => [z - 0.05, z + 0.05]), fronts: [0, 0.32, 0.36, 0.9, 0.94], wheels: [], arch: 0.4, sink: 0.02,
+    open: ({ face, y, z, u }) => {
+      const low = y > 1.18 && y < 2.08, high = y > 2.76 && y < 3.56;
+      if (low || high) {
+        const seal = y < 1.22 || (y > 2.04 && y < 2.8) || y > 3.52;
+        const across = face === "left" || face === "right" ? !posts.some((p) => Math.abs(p - z) < 0.05) : face !== "corner" && Math.abs(u) < 0.94 && (Math.abs(u) < 0.32 || Math.abs(u) > 0.36);
+        if (across) return seal ? { color: SEAL } : { color: 0x1d2428, glass: true };
+      }
+      return { color: y < 0.42 ? 0x1c1d1f : y > 3.82 ? 0xc9c8c0 : 0xffffff };
+    },
+  });
+  look.paint.push(skin.paint);
+  look.glass.push(skin.glass!);
+  look.dull.push(box(1.5, 0.3, 3.6, 0, 0.24, 0, 0x0a0a0a), box(1.2, 0.12, 0.3, 0, 0.2, 4.15, 0x151515), box(1.2, 0.12, 0.3, 0, 0.2, -4.15, 0x151515));
+  for (const z of [-1.2, 1.2]) for (const side of [-1, 1]) look.dull.push(paint(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 14).rotateZ(Math.PI / 2).translate(side * 0.56, 0.36, z), 0x2a2a2a));
+  // The pole that follows the wire, on its stand
+  look.dull.push(box(0.5, 0.14, 1.1, 0, 4.12, -0.4, 0x3a3c3e), tube(0.05, 0.2, 0, 4.26, -0.4, 0x3a3c3e), paint(new THREE.CylinderGeometry(0.018, 0.026, 3.72, 6).translate(0, 1.86, 0).rotateX(-1.2).translate(0, 4.28, -0.4), 0x55585a));
+  for (const side of [-1, 1]) {
+    look.decal.push(onSide(label("cabin", 7.6, 0.8, 0.8), side, 0.972, 1.63, 0), onSide(label("upper", 7.6, 0.7, 0.8), side, 0.966, 3.16, 0));
+    look.decal.push(onSide(label(side > 0 ? "advert2" : "advert", 5.4, 0.54), side, 0.992, 2.42, 0));
+    look.tail.push(soft(0.12, 0.12, 0.05, side * 0.42, 0.72, -4.45, 0xffffff, 0.03, 1));
+    look.dull.push(box(0.012, 1.62, 0.012, side * 0.985, 1.2, 3.35, 0x101010), box(0.012, 1.62, 0.012, side * 0.985, 1.2, -3.35, 0x101010));
+  }
+  headlamp(look, 0, 0.8, 4.44, 0.26, 0.24);
+  look.decal.push(label("route", 1.1, 0.24, 4).translate(0, 2.42, 4.45), label("route", 1.1, 0.24, 4).rotateY(Math.PI).translate(0, 2.42, -4.45));
+  return look;
+}
+
 /** The materials that go with each part of a vehicle, in drawing order. */
 export const DRESSED = [["paint", mats.shiny], ["glass", mats.tinted], ["dull", mats.props], ["chrome", mats.chrome], ["lit", mats.lamps]] as const;

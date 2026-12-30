@@ -28,9 +28,11 @@ export const TRIMS: Trim[] = [
   { id: "midnight", kind: "paint", name: "Midnight", price: 450, colors: ["#1c2f7a", "#c9d3ea"] },
   { id: "gold", kind: "paint", name: "Gold shop", price: 900, colors: ["#d19a1e", "#7a0f16"] },
   { id: "blossom", kind: "paint", name: "Peach blossom paint", price: 0, gift: true, colors: ["#e8628f", "#fbe9ee"] },
+  { id: "stars", kind: "paint", name: "Thirteen stars", price: 0, gift: true, colors: ["#3f2d72", "#efe2bd"] },
   { id: "standard", kind: "horn", name: "Standard horn", price: 0 },
   { id: "chirp", kind: "horn", name: "Double chirp", price: 150 },
   { id: "bass", kind: "horn", name: "Ferry horn", price: 300 },
+  { id: "bell", kind: "horn", name: "Tram bell", price: 0, gift: true },
   { id: "melody", kind: "horn", name: "Dr Lam's ringtone", price: 0, gift: true },
   { id: "yaulok", kind: "board", name: "有落 Getting off", price: 0, words: ["有落", "16座"] },
   { id: "allnight", kind: "board", name: "通宵 All night", price: 120, words: ["通宵", "快"] },
@@ -56,14 +58,14 @@ export interface Save {
   music: boolean;
 }
 
-/** Total earnings that open the second route. */
-export const HILLS_FROM = 400;
+/** Total earnings that open each route. */
+export const OPENS: Record<PlaceId, number> = { kowloon: 0, hills: 400, island: 1500 };
 const KEY = "yaulok-save";
 const FREE = ["red", "standard", "yaulok"];
 
 export const newSave = (): Save => ({
   money: 0, earned: 0, parts: { engine: 0, brakes: 0 }, owned: [...FREE], fitted: { paint: "red", horn: "standard", board: "yaulok" },
-  stories: {}, stars: {}, best: { kowloon: 0, hills: 0 }, daily: { date: "", best: 0 }, music: true,
+  stories: {}, stars: {}, best: { kowloon: 0, hills: 0, island: 0 }, daily: { date: "", best: 0 }, music: true,
 });
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
@@ -136,7 +138,7 @@ export function award(save: Save, id: string, stars: number, each: number) {
 
 /** Adds a shift's takings to the savings. A shift that lost money costs nothing. */
 export function bank(save: Save, place: PlaceId, takings: number, daily?: string) {
-  const opened = save.earned < HILLS_FROM && save.earned + Math.max(0, takings) >= HILLS_FROM;
+  const before = save.earned;
   save.money += Math.max(0, takings);
   save.earned += Math.max(0, takings);
   let record: boolean;
@@ -148,5 +150,7 @@ export function bank(save: Save, place: PlaceId, takings: number, daily?: string
     record = takings > save.best[place];
     save.best[place] = Math.max(save.best[place], takings);
   }
+  /** Routes that this shift opened up. */
+  const opened = (Object.keys(OPENS) as PlaceId[]).filter((id) => before < OPENS[id] && save.earned >= OPENS[id]);
   return { record, opened };
 }

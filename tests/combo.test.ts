@@ -97,6 +97,6 @@ test("squeezing past a car is a near miss, hitting it is not", () => {
 
 test("every shout has its own recording name", () => {
   const names = [lineFor(), ...Object.values(PLACES).flatMap((p) => p.landmarks.map((_, i) => lineFor(p.id, i)))];
-  assert.equal(new Set(names).size, 17);
-  for (const name of names) assert.match(`${name}-me`, /^(?:kerb|kowloon-\d|hills-\d)-[a-z0-9]{1,20}$/);
+  assert.equal(new Set(names).size, 25);
+  for (const name of names) assert.match(`${name}-me`, /^(?:kerb|kowloon-\d|hills-\d|island-\d)-[a-z0-9]{1,20}$/);
 });

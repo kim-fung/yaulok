@@ -72,7 +72,7 @@ $("pips").innerHTML = "<i></i>".repeat(SEATS);
 const pips = [...$("pips").children];
 
 let sim = newSim();
-let cars = new Cars(scene, sim.traffic.cars, place.id);
+let cars = new Cars(scene, sim.traffic.cars, place);
 /** The title screen plays itself. */
 let driver: Driver | undefined = new Driver(CAREFUL);
 let playing = false;
@@ -107,11 +107,11 @@ function prepare(next: Shift) {
     city = buildCity(scene, place);
     people.populate(place);
   }
-  stage.setMood(next.time, next.weather, next.place === "kowloon");
+  stage.setMood(next.time, next.weather, next.place !== "hills", { kowloon: 480, hills: 760, island: 1150 }[next.place]);
   sound.setRain({ clear: 0, mist: 0, rain: 0.5, storm: 1.1 }[next.weather]);
   sim = newSim();
   cars.dispose();
-  cars = new Cars(scene, sim.traffic.cars, place.id);
+  cars = new Cars(scene, sim.traffic.cars, place);
   people.clear();
   labels.replaceChildren();
   tags.clear();
@@ -164,9 +164,9 @@ function hush() {
 }
 
 const point = new THREE.Vector3();
-/** Where something in the world is on the screen, and whether it can be seen there. */
+/** Where something this far above the ground is on the screen, and whether it can be seen there. */
 function project(x: number, y: number, z: number) {
-  point.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+  point.set(x, y + place.high(z), z).applyMatrix4(camera.matrixWorldInverse);
   const behind = point.z > -0.5;
   const depth = -point.z;
   point.applyMatrix4(camera.projectionMatrix);
@@ -319,7 +319,7 @@ function onEvent(event: SimEvent) {
       break;
     case "honk": {
       const near = 1 - Math.hypot(event.x - sim.bus.x, event.z - sim.bus.z) / 60;
-      if (near > 0) sound.honk(near);
+      if (near > 0) event.tram ? sound.ding(near) : sound.honk(near);
       break;
     }
     case "combo":
@@ -518,7 +518,7 @@ panel.addEventListener("click", (event) => {
   const { go, part, trim: chosen, mission: picked, start: begin } = button.dataset;
   if (picked) return show(briefScreen(save, picked));
   if (begin) return void travel(missionShift(mission(begin)));
-  if (go === "kowloon" || go === "hills") travel(save.earned ? newShift(go as PlaceId, randomSeed()) : firstShift(randomSeed()));
+  if (go && go in PLACES) travel(save.earned ? newShift(go as PlaceId, randomSeed()) : firstShift(randomSeed()));
   else if (go === "daily") travel(dailyShift(new Date()));
   else if (go === "missions") missions();
   else if (go === "again") travel(shift.mission ? shift : shift.daily ? dailyShift(new Date()) : save.earned ? newShift(shift.place, randomSeed()) : firstShift(randomSeed()));
@@ -767,8 +767,10 @@ function aimCamera(dt: number) {
   distance = snap ? room : distance + (room - distance) * Math.min(1, dt * (room < distance ? 12 : 2.5));
   shake = Math.max(0, shake - dt * 2.2);
   const jolt = still.matches ? 0 : shake * shake * 0.35;
-  camera.position.set(x - sin * distance + Math.sin(clock * 73) * jolt, 4.3 + (most - distance) * 0.28 + Math.sin(clock * 61) * jolt, z - cos * distance);
-  camera.lookAt(x + sin * 7, 1.9, z + cos * 7);
+  // On a hill, it stays between the height of the bus and that of the road behind it
+  const ground = (place.high(z) + place.high(z - cos * distance)) / 2;
+  camera.position.set(x - sin * distance + Math.sin(clock * 73) * jolt, ground + 4.3 + (most - distance) * 0.28 + Math.sin(clock * 61) * jolt, z - cos * distance);
+  camera.lookAt(x + sin * 7, place.high(z + cos * 7) + 1.9, z + cos * 7);
   const wide = (tall ? 74 : 58) + (still.matches ? 0 : clamp(forward - 8, 0, 18) * 0.7);
   camera.fov = snap ? wide : camera.fov + (wide - camera.fov) * Math.min(1, dt * 3);
   camera.updateProjectionMatrix();
@@ -786,8 +788,8 @@ function pose() {
   const clear = (at: { x: number; z: number }) => place.kerb(at.x, at.z).distance > 0.5
     && sim.traffic.cars.every((car) => [0, 0.35, 0.7].every((t) => Math.hypot(at.x + (x - at.x) * t - car.x, at.z + (z - at.z) * t - car.z) > 3));
   const at = spots.find(clear) ?? spots[0];
-  camera.position.set(at.x, 1.5, at.z);
-  camera.lookAt(x + fx * 1.5, 2.5, z + fz * 1.5);
+  camera.position.set(at.x, place.high(at.z) + 1.5, at.z);
+  camera.lookAt(x + fx * 1.5, place.high(z + fz * 1.5) + 2.5, z + fz * 1.5);
   camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(31)) / Math.min(camera.aspect, 1080 / 860)));
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
@@ -801,6 +803,7 @@ function draw(dt: number, posing = false) {
   bus.update(sim, input.brake > 0 || sim.speed < 0.2, clock, dt);
   // Nothing out of sight needs drawing
   sight.solids = city.solids;
+  sight.high = place.high;
   sight.aim(camera);
   cars.update(sim.traffic.cars, clock, sight);
   people.update(sim.groups, middle, clock, dt, sight);
@@ -810,7 +813,7 @@ function draw(dt: number, posing = false) {
   check.group.visible = Boolean(sim.police);
   if (sim.police) {
     const { x, z, nx, nz } = sim.police.spot;
-    check.group.position.set(x, 0.12, z);
+    check.group.position.set(x, place.high(z) + 0.12, z);
     check.group.rotation.y = Math.atan2(nx, nz);
   }
   check.update(clock);
@@ -819,7 +822,7 @@ function draw(dt: number, posing = false) {
     if (!still.matches) stage.strike();
     sound.thunder();
   }
-  stage.render(clock, sim.bus.vx, sim.bus.vz, place.inTunnel(camera.position.x, camera.position.z), dt);
+  stage.render(clock, sim.bus.vx, sim.bus.vz, place.inTunnel(camera.position.x, camera.position.z), dt, place.grade(sim.bus.z + Math.cos(look) * 4), place.steepest);
 }
 
 let drawn = 0;

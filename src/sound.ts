@@ -5,6 +5,7 @@ import { Voices, lineFor } from "./voices.ts";
 type Shape = OscillatorType;
 const HORNS: Record<string, { type: Shape; notes: [pitch: number, delay: number, length: number][] }> = {
   standard: { type: "sawtooth", notes: [[392, 0, 0.45], [494, 0, 0.45]] },
+  bell: { type: "triangle", notes: [[1568, 0, 0.5], [2349, 0, 0.35], [1568, 0.24, 0.8], [2349, 0.24, 0.5]] },
   chirp: { type: "square", notes: [[784, 0, 0.09], [784, 0.14, 0.16]] },
   bass: { type: "sawtooth", notes: [[98, 0, 1.1], [147, 0, 1.1], [196, 0.02, 1.1]] },
   melody: { type: "triangle", notes: [[784, 0, 0.16], [988, 0.13, 0.16], [1175, 0.26, 0.16], [988, 0.39, 0.16], [1319, 0.52, 0.5]] },
@@ -196,6 +197,11 @@ export class Sound {
 
   honk(near: number) {
     for (const pitch of [440, 554]) this.tone(pitch, 0, 0.3, 0.09 * near, "square");
+  }
+
+  /** Trams have a bell instead: ding ding. */
+  ding(near: number) {
+    for (const [pitch, delay, length] of HORNS.bell.notes) this.tone(pitch, delay, length, 0.1 * near, "triangle");
   }
 
   coins(count: number) {

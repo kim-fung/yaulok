@@ -9,7 +9,7 @@ import { daylight, soaking } from "../src/materials.ts";
 import { PLACES } from "../src/plan.ts";
 import { pictures, scan as picture } from "../src/scans.ts";
 import type { Sim } from "../src/sim.ts";
-import { setSigns } from "../src/signs.ts";
+import { SIGNS, setSigns } from "../src/signs.ts";
 import { createSurroundings } from "../src/stage.ts";
 import { Minibus } from "../src/vehicles.ts";
 import { SHOPS, buildShop } from "./shops.ts";
@@ -373,7 +373,7 @@ async function loading() {
   city.dispose();
   bus.root.visible = true;
   for (const part of bus.root.children.slice(3)) part.visible = false;
-  bus.update({ bus: { x: 0, z: 0, heading: 0, forward: 0, steer: 0 }, doors: false, riders: Array(11).fill({}), isBeeping: false } as unknown as Sim, false, 0, 0);
+  bus.update({ bus: { x: 0, z: 0, heading: 0, forward: 0, steer: 0 }, doors: false, riders: Array(11).fill({}), isBeeping: false, place } as unknown as Sim, false, 0, 0);
   air.intensity = 1.5;
   lamp.intensity = 2.4;
   lamp.position.set(-5, 9, 3);
@@ -416,11 +416,17 @@ const jobs = {
     await surroundings("cobblestone_street_night", "around-night"), await surroundings("festival_island_dusk", "around-dusk"), await surroundings("venice_dawn_1", "around-dawn"),
   ],
   trees, cooler, shops, walls, loading, phones,
+  "signs-island": async () => {
+    const { paint, light, list } = await signs("signs-island");
+    const notes = [await send("signs-island", paint, 0.86), await send("signs-island-light", light, 0.9)];
+    await fetch("http://127.0.0.1:5899/signs.json", { method: "POST", body: JSON.stringify([...SIGNS.filter(({ sheet }) => !sheet), ...list]) });
+    return notes;
+  },
   signs: async () => {
     const { paint, light, list } = await signs();
     const notes = [await send("signs", paint, 0.86), await send("signs-light", light, 0.9)];
     // Last, as the page reloads when the game's own files change
-    await fetch("http://127.0.0.1:5899/signs.json", { method: "POST", body: JSON.stringify(list) });
+    await fetch("http://127.0.0.1:5899/signs.json", { method: "POST", body: JSON.stringify([...list, ...SIGNS.filter(({ sheet }) => sheet)]) });
     return notes;
   },
 };

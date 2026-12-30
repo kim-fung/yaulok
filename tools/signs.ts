@@ -3,7 +3,7 @@
  * light that its glass tubes give off. Tubes are drawn as masks, which are then
  * spread and tinted to find how much of their light falls on the paint around them.
  */
-import { PLACES, seeded } from "../src/plan.ts";
+import { PLACES, seeded, type Place } from "../src/plan.ts";
 
 type Ctx = CanvasRenderingContext2D;
 type RGB = [number, number, number];
@@ -478,7 +478,7 @@ function hueOf(color: string): Hue {
   const c = parse(color), most = Math.max(...c), pure = c.map((v) => (v / most) ** 1.7) as RGB;
   return { core: pure.map((v, k) => 0.6 + v * (k === 1 ? 3.6 : 4.8)) as RGB, edge: pure.map((v, k) => 0.03 + v * (k === 1 ? 1.6 : 2.5)) as RGB, paint: color };
 }
-const LANDMARKS = Object.values(PLACES).flatMap((place) => place.landmarks).map(({ zh, name, color }, i): Placed => {
+const landmarks = (places: Place[]) => places.flatMap((place) => place.landmarks).map(({ zh, name, color }, i): Placed => {
   const hue = hueOf(color), face = (["bold", "fat", "bold", "kai", "fat", "bold", "kai", "fat"] as const)[i % 8], letters = [...zh].length;
   const shape = (["round", "clip", "step", "round", "square", "clip", "round", "step"] as const)[i % 8], partner = (["amber", "blue", "pink", "amber", "red", "red", "pink", "jade"] as const)[i % 8];
   return {
@@ -489,17 +489,17 @@ const LANDMARKS = Object.values(PLACES).flatMap((place) => place.landmarks).map(
   };
 });
 
-/** Draws every sign and packs them into one pair of pictures, with a list of where each one is. */
-export async function signs() {
+/** Draws signs and packs them into one pair of pictures, with a list of where each one is. The Island's landmarks have a smaller pair to themselves. */
+export async function signs(sheet?: "signs-island") {
   for (const name of ["brush", "fat", "bold", "heavy", "thin", "round", "antique", "kai", "script", "narrow"] satisfies Face[]) document.fonts.add(await new FontFace(`t-${name}`, `url(/tools/source/fonts/${name}.ttf)`).load());
-  const all: Placed[] = [
+  const all: Placed[] = sheet ? landmarks([PLACES.island]) : [
     ...TALL.map(([name, sign]): Placed => ({ kind: "tall", name, w: 188, h: 752, sign })), ...SHAPED.map(([name, ratio, outline, sign]): Placed => ({ kind: "shaped", name, w: 440, h: Math.round(440 / ratio), sign, outline })),
-    ...LANDMARKS, ...WIDE.map(([name, ratio, sign]): Placed => { const h = Math.min(254, Math.floor(678 / ratio)); return { kind: "wide", name, w: Math.round(h * ratio), h, sign }; }),
+    ...landmarks([PLACES.kowloon, PLACES.hills]), ...WIDE.map(([name, ratio, sign]): Placed => { const h = Math.min(254, Math.floor(678 / ratio)); return { kind: "wide", name, w: Math.round(h * ratio), h, sign }; }),
   ];
-  const W = 4096, H = 2048, GAP = 4;
+  const [W, H] = sheet ? [2048, 1024] : [4096, 2048], GAP = 4;
   const paint = canvas(W, H), light = canvas(W, H);
   light.ctx.fillRect(0, 0, W, H);
-  const list: { kind: string; name: string; at: number[]; ratio: number; color: string; power: number; outline?: number[][] }[] = [];
+  const list: { kind: string; name: string; at: number[]; ratio: number; color: string; power: number; outline?: number[][]; sheet?: string }[] = [];
   let x = 0, y = 0, row = 0;
   all.forEach((placed, n) => {
     const { kind, name, w, h, sign, outline } = placed;
@@ -508,7 +508,7 @@ export async function signs() {
     const made = drawSign(placed, 100 + n);
     // The edges are repeated in the gaps, so that signs don't bleed into each other when they are small
     for (const [atlas, image] of [[paint, made.paint], [light, made.light]] as const) for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [0, 0]]) atlas.ctx.putImageData(image, x + dx, y + dy);
-    list.push({ kind, name, at: [x / W, 1 - (y + h) / H, w / W, h / H].map((v) => Math.round(v * 1e5) / 1e5), ratio: Math.round((w / h) * 1000) / 1000, color: sign.color, power: sign.power, ...(outline && { outline: outline.map((p) => p.map((v) => Math.round(v * 1000) / 1000)) }) });
+    list.push({ kind, name, at: [x / W, 1 - (y + h) / H, w / W, h / H].map((v) => Math.round(v * 1e5) / 1e5), ratio: Math.round((w / h) * 1000) / 1000, color: sign.color, power: sign.power, ...(outline && { outline: outline.map((p) => p.map((v) => Math.round(v * 1000) / 1000)) }), ...(sheet && { sheet }) });
     x += w + GAP;
     row = Math.max(row, h);
   });

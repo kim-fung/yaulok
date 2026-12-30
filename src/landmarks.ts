@@ -1,8 +1,8 @@
 import * as THREE from "three";
-import { DRESSED, decalMaterial, minibus, van } from "./bodies.ts";
+import { DRESSED, decalMaterial, minibus, tram, van } from "./bodies.ts";
 import { ball, box, crop, lights, mats, merge, paint, shadow, shine, tube } from "./materials.ts";
 import type { Place } from "./plan.ts";
-import { SIGNS, faceOf, hang, signMaterial } from "./signs.ts";
+import { SIGNS, faceOf, hang, materialOf } from "./signs.ts";
 import { HK_FONT, canvasTexture } from "./textures.ts";
 
 type Parts = THREE.BufferGeometry[];
@@ -286,6 +286,184 @@ const HILL_BUILDERS: Builder[] = [
   },
 ];
 
+/** Where the trams in the depot stand. */
+const DEPOT = [-6.2, 0, 6.2];
+
+const ISLAND_BUILDERS: Builder[] = [
+  // Tram Depot: three tall doors with a tram behind each
+  ({ solid, lit, shade }) => {
+    solid.push(box(20.6, 0.1, 17, 0, 0.02, -13, 0x5a5751), box(20.6, 7.4, 0.4, 0, 3.7, -21, 0x5c6a60), box(20.8, 0.35, 16.6, 0, 7.4, -13, 0x4e5a54), box(20.6, 1.7, 0.5, 0, 6.5, -4.9, 0x2f6a4c), box(20.8, 0.3, 0.8, 0, 7.5, -4.9, 0xd8d0b4));
+    for (const x of [-9.9, -3.1, 3.1, 9.9]) solid.push(box(0.8, 5.8, 0.8, x, 2.9, -4.9, 0xb8ab8c), box(1, 0.4, 1, x, 5.6, -4.9, 0xd8d0b4), box(0.4, 7.2, 16, x, 3.6, -13, 0x74776c));
+    for (const x of DEPOT) {
+      for (const side of [-0.53, 0.53]) solid.push(box(0.08, 0.05, 20, x + side, 0.08, -10.5, 0x8d9498));
+      solid.push(box(5.4, 0.12, 0.5, x, 5.55, -4.9, 0x244f3a));
+      lit.push(box(0.16, 0.08, 12, x + 1.8, 7.1, -12.5, c(1.3, 1.45, 1.35)), ball(0.16, x, 5.3, -4.4, c(2.2, 1.7, 0.9)));
+      shade.push(shadow(2.8, 9.6, x, -10, 0.09));
+    }
+  },
+  // Big Wheel: glowing cabins over the harbour
+  ({ solid, lit }) => {
+    const R = 17, up = 20.5, back = -15;
+    solid.push(box(30, 1, 13, 0, -0.4, back, 0x8d8a82), box(6.5, 2.6, 3, 9.5, 1.4, back + 4.6, 0xd6dadc), box(7, 0.2, 3.6, 9.5, 2.8, back + 4.6, 0x3a6a8a));
+    lit.push(box(5.6, 1.1, 0.06, 9.5, 1.6, back + 6.12, c(0.3, 0.38, 0.46)));
+    for (const near of [-0.75, 0.75]) {
+      for (const side of [-1, 1]) solid.push(paint(new THREE.CylinderGeometry(0.3, 0.42, Math.hypot(up, 8.5), 10).rotateZ(side * Math.atan2(8.5, up)).translate(side * 4.25, up / 2, back + near * 3), 0xc9ced2));
+      solid.push(paint(new THREE.TorusGeometry(R, 0.11, 6, 72).translate(0, up, back + near), 0xdfe3e6), paint(new THREE.TorusGeometry(R - 1.3, 0.07, 5, 60).translate(0, up, back + near), 0xc3c9cd));
+      lit.push(paint(new THREE.TorusGeometry(R - 0.45, 0.075, 5, 90).translate(0, up, back + near * 1.15), c(0.5, 1.3, 2.3)));
+    }
+    solid.push(paint(new THREE.CylinderGeometry(0.9, 0.9, 5.2, 18).rotateX(Math.PI / 2).translate(0, up, back), 0xaab1b6));
+    lit.push(paint(new THREE.CylinderGeometry(0.7, 0.7, 5.3, 18).rotateX(Math.PI / 2).translate(0, up, back), c(1.1, 1.5, 2)));
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      for (const near of [-0.75, 0.75]) solid.push(paint(new THREE.CylinderGeometry(0.035, 0.035, R - 0.8, 4).translate(0, (R + 0.8) / 2, 0).rotateZ(-a).translate(0, up, back + near), 0xb9c0c4));
+      if (i % 2) continue;
+      // Cabins hang level, just outside the rim
+      const x = Math.sin(a) * (R + 0.9), y = up + Math.cos(a) * (R + 0.9) - 0.5;
+      solid.push(paint(new THREE.SphereGeometry(0.95, 12, 8).translate(x, y, back), 0x22343e), box(1.5, 0.14, 1.5, x, y + 0.92, back, 0xe4e7e9), box(1.5, 0.3, 1.5, x, y - 0.72, back, [0xe4e7e9, 0x3a6a8a][(i / 2) % 2]));
+      lit.push(box(1.1, 0.12, 1.1, x, y + 0.8, back, c(1.6, 1.4, 1)), paint(new THREE.CylinderGeometry(0.96, 0.96, 0.26, 12, 1, true).translate(x, y + 0.1, back), c(0.55, 0.5, 0.38)));
+    }
+    for (let i = 0; i <= 8; i++) lit.push(ball(0.11, -9 + i * 1.6, 3.2 - Math.sin((i / 8) * Math.PI) * 0.5, back + 5.6, i % 2 ? c(1.8, 1.4, 0.7) : c(0.6, 1.3, 1.8), 4));
+  },
+  // Dried Fish Street: baskets of sea cucumbers and scallops, below rows of split fish
+  ({ solid, lit, shade }) => {
+    [-6.6, -2.2, 2.2, 6.6].forEach((x, n) => {
+      const canvas = [0xb0482c, 0xd0a64a][n % 2];
+      solid.push(paint(new THREE.BoxGeometry(4.1, 0.05, 2.6).rotateX(0.16).translate(x, 3.05, -2.6), canvas), box(4.1, 0.24, 0.03, x, 2.74, -1.33, canvas));
+      for (const at of [-1.95, 1.95]) solid.push(tube(0.035, 2.9, x + at, 1.45, -1.4, 0x8a8e8c, 7));
+      shade.push(shadow(4.6, 3, x, -2.2, 0.06));
+      for (let step = 0; step < 3; step++) {
+        const y = 0.7 + step * 0.36, z = -1.7 - step * 0.7;
+        solid.push(box(3.9, 0.1, 0.72, x, y - 0.1, z, 0x7a5c3c), box(3.9, y - 0.1, 0.05, x, y / 2 - 0.05, z + 0.34, 0x5c452e));
+        for (let i = 0; i < 5; i++) {
+          const at = x - 1.52 + i * 0.76, tone = new THREE.Color([0xc89a52, 0x4a3a2e, 0xe0c48a, 0x9a5a34, 0xd8b070, 0x6a4a36][(i + step * 2 + n) % 6]);
+          solid.push(tube(0.3, 0.16, at, y, z, 0x9c7a4a, 14, 0.34), paint(new THREE.SphereGeometry(0.29, 12, 6, 0, 7, 0, 1.4).scale(1, 0.5, 1).translate(at, y + 0.05, z), tone));
+          for (let k = 0; k < 9; k++) {
+            const r = 0.07 * Math.sqrt(k);
+            solid.push(paint(new THREE.IcosahedronGeometry(0.055, 0).scale(1.5, 0.7, 1).rotateY(k * 1.9).translate(at + Math.cos(k * 2.4) * r, y + 0.2 - k * 0.008, z + Math.sin(k * 2.4) * r), tone.clone().offsetHSL(0, 0, (k % 3) * 0.03 - 0.03)));
+          }
+        }
+      }
+      solid.push(box(3.9, 0.03, 0.03, x, 2.5, -1.75, 0x8a8e8c));
+      for (let i = 0; i < 8; i++) {
+        const at = x - 1.7 + i * 0.48;
+        solid.push(paint(new THREE.SphereGeometry(0.2, 8, 6).scale(0.62, 1.5, 0.1).rotateY(Math.sin(i * 2.1) * 0.5).translate(at, 2.14, -1.75), [0xc9a468, 0xb58a50, 0xd8bc88][(i + n) % 3]), paint(new THREE.ConeGeometry(0.09, 0.16, 4).scale(1, 1, 0.15).translate(at, 1.8, -1.75), 0xa87c46));
+      }
+      for (const at of [-1, 1]) lit.push(ball(0.1, x + at, 2.62, -2, c(2.8, 2.1, 1.2), 8));
+    });
+  },
+  // Tea House: carved screens, stacks of bamboo steamers and red lanterns
+  ({ solid, lit, ...more }) => {
+    solid.push(box(17, 0.35, 2.6, 0, 4.1, -2.7, 0x1f4a36), box(15.4, 1, 0.16, 0, 3.55, -3.72, 0x3a120c), box(14.8, 0.72, 0.04, 0, 3.55, -3.62, 0xb08c3c));
+    for (const x of [-7.9, -2.4, 2.4, 7.9]) solid.push(tube(0.2, 3.9, x, 1.95, -2, 0x8a2418, 12), tube(0.28, 0.24, x, 0.12, -2, 0x8d877c, 12));
+    for (const x of [-5.15, 5.15]) {
+      window({ solid, lit, ...more }, 4.6, 2.1, x, 2, -3.7, c(1.5, 0.95, 0.42), 8, 5, 0x3a1c12);
+      solid.push(box(4.8, 0.9, 0.1, x, 0.5, -3.66, 0x5a2418), box(3, 0.9, 1, x, 0.48, -2.9, 0x8d9294));
+      [6, 8, 5].forEach((tall, k) => { for (let i = 0; i < tall; i++) solid.push(tube(0.38, 0.13, x + k - 1, 1 + i * 0.15, -2.9, i % 2 ? 0xc79a5c : 0xb58548, 16)); });
+    }
+    window({ solid, lit, ...more }, 3.6, 2.9, 0, 1.5, -3.7, c(1.7, 1.15, 0.55), 2, 1, 0x3a1c12);
+    for (const x of [-5.2, -1, 1, 5.2]) {
+      lit.push(paint(new THREE.SphereGeometry(0.42, 12, 9).scale(1, 0.86, 1).translate(x, 3.1, -1.5), c(1.6, 0.24, 0.1)));
+      solid.push(tube(0.16, 0.1, x, 3.48, -1.5, 0xd9b03a), tube(0.16, 0.1, x, 2.73, -1.5, 0xd9b03a), tube(0.04, 0.4, x, 2.5, -1.5, 0xd9b03a, 5));
+    }
+    more.shade.push(shadow(17, 3, 0, -2.6, 0.06));
+  },
+  // Cat Street: tables of old vases, clocks and brass, under tarpaulins
+  ({ solid, lit, shade }) => {
+    [-6.9, -2.3, 2.3, 6.9].forEach((x, n) => {
+      solid.push(paint(new THREE.BoxGeometry(4, 0.05, 2.5).rotateX(0.12).translate(x, 2.95, -2.5), [0x2c5a40, 0x35506e, 0x2c5a40, 0x7a3428][n]), box(3.8, 0.08, 1.7, x, 0.86, -2.4, 0x7a2430), box(3.8, 0.66, 0.05, x, 0.52, -1.56, 0x6a1c28), box(3.8, 2, 0.1, x, 1.3, -3.6, 0x4a3626));
+      for (const at of [-1.9, 1.9]) for (const z of [-1.4, -3.5]) solid.push(tube(0.035, 2.9, x + at, 1.45, z, 0x8a8e8c, 6));
+      for (const y of [1.5, 2]) solid.push(box(3.7, 0.05, 0.36, x, y, -3.4, 0x5a4230));
+      shade.push(shadow(4.5, 2.8, x, -2.4, 0.06));
+      for (let i = 0; i < 15; i++) {
+        const row = i % 3, at = x - 1.65 + Math.floor(i / 3) * 0.82 + row * 0.12, z = row ? -3.4 : -2.1, y = [0.9, 1.53, 2.03][row], kind = (i * 7 + n * 3) % 5;
+        const turned = (points: [number, number][], color: number) => solid.push(paint(new THREE.LatheGeometry(points.map(([r, h]) => new THREE.Vector2(r, h)), 12).translate(at, y, z), color));
+        if (kind === 0) turned([[0.05, 0], [0.11, 0.1], [0.12, 0.2], [0.05, 0.31], [0.07, 0.36]], 0x2f5a9a);
+        else if (kind === 1) turned([[0.08, 0], [0.14, 0.09], [0.13, 0.17], [0.07, 0.22]], 0xd8d6cc);
+        else if (kind === 2) solid.push(box(0.24, 0.34, 0.14, at, y + 0.17, z, 0x5c3420), paint(new THREE.CylinderGeometry(0.085, 0.085, 0.02, 14).rotateX(Math.PI / 2).translate(at, y + 0.2, z + 0.075), 0xe4dcc0));
+        else if (kind === 3) solid.push(ball(0.11, at, y + 0.12, z, 0xb08a3a, 8), ball(0.07, at, y + 0.27, z, 0xb08a3a));
+        else turned([[0.13, 0], [0.13, 0.03], [0.03, 0.05], [0.03, 0.26], [0.09, 0.3], [0.05, 0.38]], 0x9a7a34);
+      }
+      for (const at of [-1.1, 1.1]) lit.push(ball(0.085, x + at, 2.6, -2.2, c(3, 2.3, 1.3), 8));
+    });
+  },
+  // Escalator: a covered way that climbs off up the hill
+  ({ solid, lit }) => {
+    const RISE = 0.42, LONG = 27, up = (z: number) => Math.max(0, -4 - z) * RISE;
+    /** Something that runs the whole way up. */
+    const run = (w: number, h: number, x: number, y: number, color: number) => solid.push(paint(new THREE.BoxGeometry(w, h, Math.hypot(LONG, LONG * RISE)).rotateX(Math.atan(RISE)).translate(x, y + (LONG / 2) * RISE, -4 - LONG / 2), color));
+    run(5.6, 0.4, 0, 0, 0x6f7478);
+    run(6.4, 0.16, 0, 3.7, 0xd3d8da);
+    for (const x of [-1.5, 1.5]) {
+      run(1.7, 0.1, x, 0.26, 0x2a2c2e);
+      for (const side of [-0.98, 0.98]) { run(0.14, 0.9, x + side, 0.6, 0xaab2b6); run(0.18, 0.09, x + side, 1.1, 0x141516); }
+      for (let z = -4; z > -4 - LONG; z -= 0.42) solid.push(box(1.5, 0.05, 0.05, x, 0.36 + up(z), z, 0xc9a23a));
+    }
+    for (const x of [-3, 3]) {
+      run(0.1, 0.12, x, 1.3, 0x3a6a5c);
+      run(0.05, 0.9, x, 0.75, 0x35504a);
+      for (let z = -4; z >= -4 - LONG; z -= 3) {
+        solid.push(box(0.16, 3.7, 0.16, x, 1.85 + up(z), z, 0x3f8a74), box(0.5, up(z) + 0.1, 0.5, x * 0.8, up(z) / 2 - 0.1, z, 0x9a9890));
+        if (up(z)) lit.push(box(0.12, 0.06, 1.7, x * 0.55, 3.5 + up(z), z, c(1.5, 1.7, 1.55)));
+      }
+    }
+    solid.push(box(6.8, 1, 0.4, 0, 4.1, -3.8, 0x1f6a55), box(8, 0.12, 4, 0, 0.02, -3, 0x8d8a82));
+    lit.push(box(6.2, 0.66, 0.05, 0, 4.1, -3.57, c(0.2, 0.62, 0.5)));
+    // Three arrows pointing up
+    for (const x of [-1.8, 0, 1.8]) lit.push(paint(new THREE.CylinderGeometry(0.24, 0.24, 0.06, 3).rotateX(Math.PI / 2).rotateZ(Math.PI).translate(x, 4.05, -3.5), c(2, 2, 1.7)));
+    for (const x of [-7.5, 7.5]) {
+      solid.push(tube(0.75, 0.6, x, 0.3, -4.5, 0x8d877c, 12));
+      for (let i = 0; i < 26; i++) solid.push(paint(new THREE.IcosahedronGeometry(0.34, 0).translate(x + Math.sin(i * 2.4) * 0.18 * i ** 0.5, 0.9 + (i % 7) * 0.2, -4.5 + Math.cos(i * 2.4) * 0.18 * i ** 0.5), [0x35542c, 0x456a38, 0x2c4626][i % 3]));
+    }
+  },
+  // University: red brick, white arches and a clock tower
+  ({ solid, lit, ...more }) => {
+    const BRICK = 0x8a4030, STONE = 0xd2c8b2;
+    solid.push(box(20.4, 0.3, 13, 0, 0.1, -11, 0x9a9486), box(20, 8.4, 8, 0, 4.3, -13, BRICK), box(20.4, 0.5, 8.4, 0, 8.7, -13, STONE), box(20.2, 0.3, 0.4, 0, 4.4, -8.9, STONE), box(20.2, 0.5, 0.3, 0, 0.45, -8.95, STONE));
+    for (const x of [-8.6, -6.1, -3.6, 3.6, 6.1, 8.6]) {
+      window({ solid, lit, ...more }, 1.5, 2.2, x, 6.4, -8.98, c(1.1, 0.85, 0.5), 2, 3, 0xcfc6b2);
+      window({ solid, lit, ...more }, 1.7, 2.6, x, 2, -8.98, c(0.9, 0.68, 0.4), 2, 2, 0xcfc6b2);
+      for (const y of [3.3, 7.5]) solid.push(paint(new THREE.TorusGeometry(0.86, 0.14, 6, 14, Math.PI).translate(x, y, -8.94), STONE));
+      for (const side of [-1.05, 1.05]) solid.push(box(0.24, 3.3, 0.24, x + side, 1.75, -8.9, STONE));
+    }
+    solid.push(box(4.4, 15.5, 4.4, 0, 7.8, -9.6, BRICK), box(4.8, 0.4, 4.8, 0, 9.4, -9.6, STONE), box(4.8, 0.5, 4.8, 0, 15.5, -9.6, STONE), paint(new THREE.SphereGeometry(2, 18, 10, 0, 7, 0, 1.6).translate(0, 15.7, -9.6), 0x4f7a68), tube(0.08, 1.8, 0, 18.4, -9.6, 0xd9b03a));
+    for (const x of [-2, 2]) for (const z of [-7.6, -11.6]) solid.push(box(0.6, 15.4, 0.6, x, 7.8, z, STONE));
+    lit.push(paint(new THREE.CylinderGeometry(1.25, 1.25, 0.1, 24).rotateX(Math.PI / 2).translate(0, 12.6, -7.36), c(1.4, 1.3, 1)));
+    solid.push(box(0.12, 0.85, 0.05, 0, 12.95, -7.28, 0x1c1c1c), box(0.6, 0.12, 0.05, 0.25, 12.6, -7.28, 0x1c1c1c), paint(new THREE.TorusGeometry(1.3, 0.14, 6, 28).translate(0, 12.6, -7.34), STONE));
+    window({ solid, lit, ...more }, 2.2, 3.6, 0, 2.2, -7.38, c(1.5, 1.05, 0.55), 2, 3, 0x3a2418);
+    for (let i = 0; i < 4; i++) solid.push(box(5 - i * 0.5, 0.14, 1.6 - i * 0.35, 0, 0.2 + i * 0.13, -6.7, 0xb4ab98));
+    // Royal palms
+    for (const x of [-7.6, -4.2, 4.2, 7.6]) {
+      solid.push(tube(0.2, 6.6, x, 3.4, -5.4, 0x9a9484, 10, 0.13), tube(0.14, 1.1, x, 7.1, -5.4, 0x5f8a4a, 8, 0.1));
+      for (let k = 0; k < 11; k++) solid.push(paint(new THREE.ConeGeometry(0.3, 2.7, 4).scale(1, 1, 0.12).translate(0, 1.3, 0).rotateX(1.15 + (k % 3) * 0.28).rotateY(k * 0.571).translate(x, 7.6, -5.4), [0x3f6a34, 0x4f7c3e, 0x35582c][k % 3]));
+    }
+  },
+  // The Peak: a tower shaped like a wok, high above the city
+  ({ solid, lit, ...more }) => {
+    solid.push(box(20.6, 0.3, 17, 0, 0.1, -13, 0xb4aea0), box(13, 5.6, 9, 0, 2.9, -13.5, 0xbfc4c6), box(13.6, 0.4, 9.6, 0, 5.9, -13.5, 0xd8dcde), box(6.4, 7, 4.6, 0, 9, -13.5, 0x2c3a42));
+    for (const x of [-4.4, 0, 4.4]) window({ solid, lit, ...more }, 3.6, 4, x, 2.6, -8.98, c(1.1, 1.05, 0.85), 3, 2, 0x5a6266);
+    for (const x of [-4.4, 4.4]) solid.push(box(2.4, 7, 6, x, 9, -13.5, 0xb3babd), box(0.1, 6.6, 0.1, x, 9, -10.45, 0x6a7276));
+    for (let i = 0; i < 4; i++) lit.push(box(5.8, 0.12, 0.1, 0, 7 + i * 1.5, -11, c(0.7, 0.9, 1.1)));
+    // The bowl, turned up at both ends
+    const bowl = new THREE.BoxGeometry(23, 3.4, 9.6, 28, 3, 1), { position } = bowl.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), part = position.getY(i) / 3.4 + 0.5, curve = (x / 11.5) ** 2;
+      position.setXYZ(i, x * (0.78 + 0.22 * part), 12.2 + part * 3.4 + curve * (2.6 - part * 0.9), -13.5 + position.getZ(i) * (0.9 + part * 0.1));
+    }
+    bowl.computeVertexNormals();
+    solid.push(paint(bowl, 0xd6dadc), box(5, 1.8, 4, 0, 16.3, -13.5, 0xb3babd), tube(0.07, 5, 0, 19, -13.5, 0x8d9498));
+    for (let x = -9; x <= 9; x += 1.5) {
+      const lift = (x / 11.5) ** 2 * 2.1;
+      for (const [z, turn] of [[-8.72, 0], [-18.28, Math.PI]]) lit.push(paint(new THREE.PlaneGeometry(1.3, 1.1).rotateY(turn).translate(x, 14 + lift, z), c(1.25, 1.05, 0.7)));
+      solid.push(tube(0.04, 1.1, x, 16.1 + lift, -8.9, 0x9aa2a6, 5));
+    }
+    lit.push(ball(0.18, 0, 21.5, -13.5, c(3, 0.25, 0.15)));
+    for (const x of [-8.6, 8.6]) {
+      solid.push(tube(0.08, 3.6, x, 1.8, -5.2, 0x2c3a3a), box(2, 0.5, 0.7, x, 0.5, -5.2, 0x6a5238));
+      lit.push(ball(0.26, x, 3.7, -5.2, c(1.9, 1.6, 1.05), 8));
+    }
+  },
+];
+
 export interface LandmarkView { update(wanted: number, time: number): void }
 
 export function buildLandmarks(root: THREE.Group, place: Place, { props, lit, rooms, shadows }: Record<"props" | "lit" | "rooms" | "shadows", Parts>): LandmarkView[] {
@@ -296,10 +474,10 @@ export function buildLandmarks(root: THREE.Group, place: Place, { props, lit, ro
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 8, 256);
   });
-  const builders = place.id === "kowloon" ? BUILDERS : HILL_BUILDERS;
+  const builders = { kowloon: BUILDERS, hills: HILL_BUILDERS, island: ISLAND_BUILDERS }[place.id];
   return place.landmarks.map((landmark, i) => {
     const { x, z, nx, nz } = place.stops[i];
-    const turn = Math.atan2(nx, nz);
+    const turn = Math.atan2(nx, nz), y = place.high(z);
     const made: Lists = { solid: [], lit: [], rooms: [], shade: [] };
     builders[i](made);
     // Paint fades outdoors
@@ -307,29 +485,31 @@ export function buildLandmarks(root: THREE.Group, place: Place, { props, lit, ro
       const [r, g, b] = [color.getX(k), color.getY(k), color.getZ(k)], grey = r * 0.3 + g * 0.59 + b * 0.11, faded = 0.92 / (1 + grey * 0.6);
       color.setXYZ(k, (r * 0.84 + grey * 0.16) * faded, (g * 0.84 + grey * 0.16) * faded, (b * 0.84 + grey * 0.16) * faded);
     }
-    for (const [from, to] of [[made.solid, props], [made.lit, lit], [made.rooms, rooms], [made.shade, shadows]]) if (from.length) to.push(merge(from).rotateY(turn).translate(x, 0.12, z));
+    // Shadows are laid on the ground later, along with all the others
+    for (const [from, to] of [[made.solid, props], [made.lit, lit], [made.rooms, rooms], [made.shade, shadows]]) if (from.length) to.push(merge(from).rotateY(turn).translate(x, 0.12 + (to === shadows ? 0 : y), z));
     lights.add(x - nx * 1.5, z - nz * 1.5, 22, landmark.color, 0.3);
     lights.add(x - nx * 6, z - nz * 6, 14, "#ffd09a", 0.5);
-    // Vehicles waiting there: minibuses at the terminus and an ambulance at the hospital
-    const [look, spots] = landmark.mark === "總" ? [minibus(false), PARKED.map((at) => [at, -11, 0])] : landmark.zh === "醫院" ? [van(), [[5, -1.9, Math.PI / 2]]] : [];
+    // Vehicles waiting there: minibuses at the terminus, trams in the depot and an ambulance at the hospital
+    const [look, spots] = landmark.mark === "總" ? [minibus(false), PARKED.map((at) => [at, -11, 0])] : landmark.mark === "電" ? [tram(), DEPOT.map((at) => [at, -10, 0])] : landmark.zh === "醫院" ? [van(), [[5, -1.9, Math.PI / 2]]] : [];
     if (look && spots) {
-      const seat = new THREE.Matrix4(), place = new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0.13, z);
+      const seat = new THREE.Matrix4(), place = new THREE.Matrix4().makeRotationY(turn).setPosition(x, y + 0.13, z);
       for (const [part, material] of [...DRESSED.filter(([name]) => name !== "lit"), ["decal", decalMaterial()]] as const) {
         const mesh = new THREE.InstancedMesh(merge(look[part]), material, spots.length);
         spots.forEach(([px, pz, way], n) => mesh.setMatrixAt(n, seat.makeRotationY(way).setPosition(px, 0, pz).premultiply(place)));
         // White paint in full sun would lose its shape
         if (part === "paint" && spots.length === 1) mesh.setColorAt(0, new THREE.Color(0.55, 0.55, 0.54));
+        if (part === "paint" && landmark.mark === "電") spots.forEach((_, n) => mesh.setColorAt(n, new THREE.Color([0x11563a, 0x8f1f1c][n % 2])));
         root.add(mesh);
       }
     }
     const group = new THREE.Group();
-    group.position.set(x, 0, z);
+    group.position.set(x, y, z);
     group.rotation.y = turn;
 
     // A large sign over the road, readable from both ends of the street
     const sign = SIGNS.find(({ kind, name }) => kind === "landmark" && name === landmark.zh)!, W = 8, H = W / sign.ratio;
     for (const side of [1, -1]) {
-      const mesh = new THREE.Mesh(faceOf(sign, W, H, side), signMaterial);
+      const mesh = new THREE.Mesh(faceOf(sign, W, H, side), materialOf(sign));
       mesh.position.set(side * 0.151, 8.4, 2.2);
       group.add(mesh);
     }
