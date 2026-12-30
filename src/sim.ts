@@ -219,8 +219,8 @@ export class Sim {
         if (into > 0) {
           bus.vx += edge.nx * into * 1.08;
           bus.vz += edge.nz * into * 1.08;
-          if (into > 7) this.crash(into * 0.8, bus.x - edge.nx, bus.z - edge.nz);
-          else if (into > 1.5) this.emit({ type: "scrape", force: into });
+          // Kerbs stop the bus, but only hitting someone counts as a crash
+          if (into > 1.5) this.emit({ type: "scrape", force: into });
         }
       }
     }

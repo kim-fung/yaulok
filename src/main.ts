@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { Driver } from "./bot.ts";
+import { CAREFUL, Driver } from "./bot.ts";
 import { buildCity } from "./city.ts";
 import { Lessons } from "./lessons.ts";
 import { loader, painted } from "./loader.ts";
@@ -72,7 +72,7 @@ const pips = [...$("pips").children];
 let sim = newSim();
 let cars = new Cars(scene, sim.traffic.cars, place.id);
 /** The title screen plays itself. */
-let driver: Driver | undefined = new Driver();
+let driver: Driver | undefined = new Driver(CAREFUL);
 let playing = false;
 let clock = 0;
 let spare = 0;
@@ -254,7 +254,10 @@ function onEvent(event: SimEvent) {
       shake = Math.min(1, 0.35 + event.force / 20);
       if (sim.riders.length) say("The riders felt that. Smaller tips!", "bad", 2);
       break;
-    case "scrape": sound.scrape(); break;
+    case "scrape":
+      sound.scrape();
+      if (event.force > 5) shake = Math.max(shake, Math.min(0.6, event.force / 25));
+      break;
     case "stolen":
       if (Math.hypot(event.x - sim.bus.x, event.z - sim.bus.z) < 80) say("A rival minibus is taking your passengers!", "bad");
       break;
@@ -297,7 +300,7 @@ const describe = ({ time, weather, place: id }: Shift) => `${PLACES[id].name}, $
 /** Leaves the bus driving itself behind a menu. */
 function idle() {
   playing = false;
-  driver = new Driver();
+  driver = new Driver(CAREFUL);
   hud.hidden = true;
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Driver, STEADY, type Style } from "../src/bot.ts";
+import { CAREFUL, Driver, STEADY, type Style } from "../src/bot.ts";
 import { DIRS, PLACES, leftOf, type Place } from "../src/plan.ts";
 import { Radio } from "../src/radio.ts";
 import { PARTS, TRIMS, bank, buyPart, fit, load, newSave, store } from "../src/save.ts";
@@ -64,6 +64,28 @@ test("the bus never ends up on the pavement, however badly it is driven", () => 
   }
 });
 
+test("hitting the kerb stops the bus but is not a crash, and riders don't mind", () => {
+  const { sim, seen } = empty();
+  sim.riders = [rider({ dest: 0 })];
+  Object.assign(sim.bus, { heading: Math.PI / 2, vx: 20, vz: 0 });
+  run(sim, 1, GO);
+  assert.ok(seen("scrape") > 0);
+  assert.equal(sim.crashes, 0);
+  assert.ok(sim.riders[0].mood > 0.95);
+});
+
+test("the bus on the title screen turns corners without touching the kerb, and hardly ever hits anyone", () => {
+  for (const place of [kowloon, hills]) {
+    let crashes = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const { sim, seen } = start(seed, { place }), driver = new Driver(CAREFUL);
+      for (let t = 0; t < 60; t += DT) sim.step(DT, driver.drive(sim, DT));
+      assert.equal(seen("scrape"), 0, `${place.id} ${seed}`);
+      crashes += sim.crashes;
+    }
+    assert.ok(crashes <= 2, `${place.id}: ${crashes} crashes`);
+  }
+});
 test("holding the brake stops the bus, and pressing it again reverses", () => {
   const { sim } = empty();
   run(sim, 2, GO);
