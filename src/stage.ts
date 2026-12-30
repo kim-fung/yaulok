@@ -99,7 +99,7 @@ function createSky() {
 }
 
 /** Turns a photographed place into something that surfaces of any roughness can reflect. */
-function createSurroundings(renderer: THREE.WebGLRenderer, map: THREE.Texture) {
+export function createSurroundings(renderer: THREE.WebGLRenderer, map: THREE.Texture) {
   const room = new THREE.Scene();
   // Lamps are far brighter than white, so the picture holds a sixteenth of the real brightness
   const material = new THREE.ShaderMaterial({

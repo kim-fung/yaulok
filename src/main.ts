@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { Driver } from "./bot.ts";
 import { buildCity } from "./city.ts";
+import { Lessons } from "./lessons.ts";
+import { loader, painted } from "./loader.ts";
 import { StreetMap, drawSpeed } from "./map.ts";
 import { People } from "./people.ts";
 import { PLACES, clamp, wrap, type PlaceId } from "./plan.ts";
@@ -9,10 +11,10 @@ import { HILLS_FROM, PARTS, TRIMS, bank, buyPart, fit, load, partPrice, store, t
 import { TIMES, WEATHERS, dailyShift, dateKey, firstShift, newShift, type Shift } from "./shift.ts";
 import { FINE, FULL_BONUS, SEATS, SHOUT_TIME, Sim, rank, type Input, type SimEvent } from "./sim.ts";
 import { Sight } from "./sight.ts";
+import { pictures } from "./scans.ts";
 import { Sound } from "./sound.ts";
 import { Stage } from "./stage.ts";
 import { regular, waiting } from "./stories.ts";
-import "./style.css";
 import { Cars, Minibus, speedCheck } from "./vehicles.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,11 +42,15 @@ function createStage() {
     // Starts a little better than last time, in case that was a bad day
     return new Stage(view, (Number(disk?.getItem(DETAIL)) || 0) - 1);
   } catch (error) {
-    panel.innerHTML = `<div class="card"><h1>This browser can't draw the city</h1><p>Yau Lok needs WebGL. Try turning on hardware acceleration, or use another browser.</p></div>`;
+    loader.uncover();
+    panel.innerHTML = `<div class="card"><h1>This browser can't draw the city</h1><p>Yau Lok! needs WebGL. Try turning on hardware acceleration, or use another browser.</p></div>`;
     throw error;
   }
 }
 
+// Building the city keeps the browser busy, so the loading screen has to be up before then
+loader.fill(2 / SEATS);
+await painted();
 const stage = createStage();
 const { scene, camera } = stage;
 const save = load(disk);
@@ -72,7 +78,7 @@ let clock = 0;
 let spare = 0;
 let shake = 0;
 let messageUntil = 0;
-let lesson = 0;
+let lessons: Lessons | undefined;
 let lastTick = 0;
 let input: Input = { throttle: 0, brake: 0, steer: 0, drift: false };
 const held = new Set<string>();
@@ -81,7 +87,7 @@ const held = new Set<string>();
 function newSim() {
   const fair = Boolean(shift.daily);
   const regulars = fair || !save.earned ? [] : waiting(shift.place, save.stories).slice(0, 2).map(({ id, dest }) => ({ id, dest }));
-  return new Sim((event) => onEvent(event), shift.seed, { place, weather: shift.weather, regulars, ...(fair ? {} : save.parts) });
+  return new Sim((event) => onEvent(event), shift.seed, { place, weather: shift.weather, regulars, patient: !fair && !save.earned, ...(fair ? {} : save.parts) });
 }
 
 /** Gets the streets, weather and traffic ready for a shift. */
@@ -201,11 +207,6 @@ function onEvent(event: SimEvent) {
       if (event.person.regular) {
         const who = regular(event.person.regular);
         for (const text of who.chapters[save.stories[who.id] ?? 0].ride) talk(who.name, who.zh, text);
-        break;
-      }
-      if (lesson === 0 && !event.group.people.length) {
-        lesson = 1;
-        say(`They want the ${place.landmarks[event.group.dest!].name}. Follow its label and stop in the lit bay.`, "", 7);
       }
       break;
     case "alighted":
@@ -226,11 +227,6 @@ function onEvent(event: SimEvent) {
           sound.full();
         }
         store(save, disk);
-        break;
-      }
-      if (lesson === 1) {
-        lesson = 2;
-        say(`Paid! Fill all ${SEATS} seats at once for ${money(FULL_BONUS)} extra.`, "", 5);
       }
       break;
     case "shout": {
@@ -310,13 +306,15 @@ function title() {
   if (shift.daily || sim.finished || sim.time > 1) prepare(save.earned ? newShift(place.id, randomSeed()) : firstShift(randomSeed()));
   const today = dailyShift(new Date());
   const played = save.daily.date === today.daily;
+  const name = `<h1 tabindex="-1"><span lang="zh-HK">有落</span> Yau Lok!</h1>`;
+  // Someone new has one thing to do, and the rest appears once they have earned something
+  if (!save.earned) return show(`<div class="card title">${name}
+    <p>It's a wet night in Kowloon and you've got a red minibus. No timetable, no fixed stops. Pick people up, and pull over when they shout.</p>
+    <div class="actions"><button class="primary" type="button" data-go="kowloon">Start driving</button><button type="button" data-go="help">How to play</button></div>
+    <p class="aside">Your first shift lasts three minutes and shows you how as you go. The clock waits until someone gets on.</p>
+  </div>`);
   show(`<div class="card title">
-    <h1 tabindex="-1"><span lang="zh-HK">有落</span> Yau Lok</h1>
-    ${save.earned ? "" : `<p>It's a wet night in Kowloon and you've got a red minibus. No timetable, no fixed stops. Pick people up, and pull over when they shout.</p>
-    <dl class="keys">${touch.matches
-      ? `<dt>Steer</dt><dd>◀ ▶ on the left</dd><dt>Drive</dt><dd>Go and Brake on the right</dd>`
-      : `<dt>Drive</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows</dd><dt>Slide round corners</dt><dd><kbd>Space</kbd></dd><dt>Horn</dt><dd><kbd>H</kbd></dd>`}
-      <dt>Doors</dt><dd>Stop by the kerb</dd></dl>`}
+    ${name}
     <div class="routes">
       <button class="primary" type="button" data-go="kowloon"><b>Kowloon</b><span>3 minutes${save.best.kowloon ? `. Best ${money(save.best.kowloon)}` : ""}</span></button>
       ${hillsOpen()
@@ -325,7 +323,59 @@ function title() {
       <button type="button" data-go="daily"><b>Today's shift</b><span>${describe(today)}${played ? `. Best ${money(save.daily.best)}` : ""}</span></button>
       <button type="button" data-go="garage"><b>Garage</b><span>You have ${money(save.money)}</span></button>
     </div>
+    <div class="actions"><button type="button" data-go="help">How to play</button></div>
   </div>`);
+}
+
+/** Opened from the title screen or a paused shift, and goes back to whichever it was. */
+function help() {
+  const keys = touch.matches
+    ? `<dt>Steer</dt><dd>◀ ▶</dd><dt>Drive</dt><dd>Go</dd><dt>Stop, then reverse</dt><dd>Brake, then Brake again</dd><dt>Slide round corners</dt><dd>Slide</dd>`
+    : `<dt>Drive and steer</dt><dd><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows</dd><dt>Stop, then reverse</dt><dd><kbd>S</kbd> then <kbd>S</kbd> again</dd><dt>Slide round corners</dt><dd><kbd>Space</kbd></dd><dt>Horn, pause</dt><dd><kbd>H</kbd> <kbd>P</kbd></dd><dt>Mute, music</dt><dd><kbd>M</kbd> <kbd>B</kbd></dd>`;
+  show(`<div class="card${driver ? " title" : ""} help"><h1 tabindex="-1">How to play</h1>
+    <dl>${keys}</dl>
+    <ul>
+      <li><b>Pick up.</b> Stop beside people who are waving. The colour on their label is where they want to go.</li>
+      <li><b>Drop off.</b> Stop in the lit bay at their landmark. Quick, smooth rides earn bigger tips.</li>
+      <li><b>Listen for “Yau lok!”</b> People marked <b>?</b> shout when they want off. You have ${SHOUT_TIME} seconds to stop by any kerb.</li>
+      <li><b>Fill up.</b> All ${SEATS} seats taken at once pays ${money(FULL_BONUS)} extra.</li>
+      <li><b>Watch your speed.</b> Police checks fine you ${money(FINE)}. Over 80 km/h, tips fall fast.</li>
+      <li><b>Read the map.</b> Coloured dots are people waiting, and white ones have no landmark. A ringed dot is someone you know.</li>
+    </ul>
+    <div class="actions"><button class="primary" type="button" data-go="${driver ? "title" : "paused"}">Back</button></div></div>`);
+}
+
+/** How long to wait for pictures once everything else is ready, in milliseconds. The game works without them, but looks plain. */
+const PATIENCE = 10_000;
+/** Lifts the loading screen once the city is ready to be seen. */
+async function reveal() {
+  const fill = () => {
+    const { arrived, asked } = pictures();
+    loader.fill((2 + 12 * (arrived / Math.max(1, asked))) / SEATS);
+  };
+  const filling = setInterval(fill, 80);
+  // The game still runs if this fails, with a few slow moments
+  await stage.warm().catch(() => {});
+  const until = performance.now() + PATIENCE;
+  while (pictures().arrived < pictures().asked && performance.now() < until) await new Promise((done) => setTimeout(done, 60));
+  clearInterval(filling);
+  loader.fill(1);
+  await painted();
+  // The first look at everything is slow, so that happens out of sight
+  draw(0);
+  await painted();
+  loader.uncover();
+  if (!panel.hidden) panel.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+}
+
+/** Starts a shift, with a loading screen if it is somewhere else. */
+async function travel(next: Shift) {
+  if (next.place === place.id) return start(next);
+  // Browsers only allow sound straight after a tap
+  sound.start();
+  await loader.cover(`Next stop: ${PLACES[next.place].name}`);
+  start(next);
+  await reveal();
 }
 
 function start(next: Shift) {
@@ -333,16 +383,17 @@ function start(next: Shift) {
   driver = undefined;
   prepare(next);
   release();
-  clock = spare = shake = lesson = lastTick = messageUntil = 0;
+  clock = spare = shake = lastTick = messageUntil = 0;
   radio = new Radio();
   gifts = [];
   nextStrike = 9;
-  if (save.earned) lesson = 2;
+  lessons = save.earned || next.daily ? undefined : new Lessons(touch.matches);
   panel.hidden = true;
   hud.hidden = false;
   measure();
   playing = true;
-  say(save.earned ? `${describe(next)[0]}${describe(next).slice(1)}.${next.weather === "storm" ? " The road is slippery." : ""}` : "Pull in beside the people waving on the left.", "", save.earned ? 4 : 9);
+  if (lessons) say("", "", 0);
+  else say(`${describe(next)}.${next.weather === "storm" ? " The road is slippery." : ""}`, "", 4);
 }
 
 function pause() {
@@ -350,9 +401,12 @@ function pause() {
   playing = false;
   release();
   sound.suspend();
+  paused();
+}
+
+function paused() {
   show(`<div class="card"><h1 tabindex="-1">Paused</h1>
-    <p>Coloured dots on the map are people waiting. The colour is where they want to go, and white means anywhere. A ringed dot is someone you know.</p>
-    <div class="actions"><button class="primary" type="button" data-go="resume">Carry on</button><button type="button" data-go="again">Restart</button><button type="button" data-go="music">${musicLabel()}</button><button type="button" data-go="title">Quit</button></div></div>`);
+    <div class="actions"><button class="primary" type="button" data-go="resume">Carry on</button><button type="button" data-go="help">How to play</button><button type="button" data-go="again">Restart</button><button type="button" data-go="music">${musicLabel()}</button><button type="button" data-go="title">Quit</button></div></div>`);
 }
 
 const musicLabel = () => (save.music ? "Turn music off" : "Turn music on");
@@ -430,15 +484,17 @@ panel.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest("button");
   if (!button) return;
   const { go, part, trim: chosen } = button.dataset;
-  if (go === "kowloon" || go === "hills") start(save.earned ? newShift(go as PlaceId, randomSeed()) : firstShift(randomSeed()));
-  else if (go === "daily") start(dailyShift(new Date()));
-  else if (go === "again") start(shift.daily ? dailyShift(new Date()) : save.earned ? newShift(shift.place, randomSeed()) : firstShift(randomSeed()));
+  if (go === "kowloon" || go === "hills") travel(save.earned ? newShift(go as PlaceId, randomSeed()) : firstShift(randomSeed()));
+  else if (go === "daily") travel(dailyShift(new Date()));
+  else if (go === "again") travel(shift.daily ? dailyShift(new Date()) : save.earned ? newShift(shift.place, randomSeed()) : firstShift(randomSeed()));
   else if (go === "resume") resume();
   else if (go === "title") title();
+  else if (go === "help") help();
+  else if (go === "paused") paused();
   else if (go === "garage") garage();
   else if (go === "music") toggleMusic();
   else if (go === "copy") {
-    const text = `Yau Lok 有落, ${shift.daily}: ${money(sim.takings)}, ${sim.carried} passengers. ${rank(place, sim.takings).name}. https://kim-fung.github.io/yaulok/`;
+    const text = `Yau Lok! 有落, ${shift.daily}: ${money(sim.takings)}, ${sim.carried} passengers. ${rank(place, sim.takings).name}. https://kim-fung.github.io/yaulok/`;
     navigator.clipboard?.writeText(text).then(() => { button.textContent = "Copied"; }, () => { button.textContent = "Couldn't copy"; });
   } else if (part) {
     sound.start();
@@ -468,10 +524,11 @@ $("mute").addEventListener("click", toggleMute);
 $("pause").addEventListener("click", pause);
 
 addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || loader.covering) return;
   const { code, repeat } = event;
   if (!repeat && (code === "KeyP" || code === "Escape")) {
     if (playing) pause();
+    else if (panel.querySelector(".help")) panel.querySelector<HTMLElement>(".help .primary")!.click();
     else if (panel.querySelector("[data-go=resume]") && !panel.hidden) resume();
   } else if (!repeat && code === "KeyM") toggleMute();
   else if (!repeat && code === "KeyB") toggleMusic();
@@ -484,7 +541,8 @@ addEventListener("keydown", (event) => {
   held.add(KEYS[code]);
 });
 addEventListener("keyup", ({ code }) => { if (KEYS[code]) held.delete(KEYS[code]); });
-for (const pad of document.querySelectorAll<HTMLElement>("#pads button")) {
+const pads = [...document.querySelectorAll<HTMLElement>("#pads button")];
+for (const pad of pads) {
   const key = pad.dataset.key!;
   const set = (down: boolean) => {
     pad.classList.toggle("down", down);
@@ -599,7 +657,22 @@ function setText(id: string, text: string) {
   if (element.textContent !== text) element.textContent = text;
 }
 
-function drawHud() {
+/** Words that stay until a new driver has done what they say, underneath any passing message. */
+function teach(dt: number) {
+  const lesson = lessons?.watch(sim, input, dt);
+  if (lessons && !lesson) {
+    lessons = undefined;
+    say(`Paid! Fill all ${SEATS} seats at once for ${money(FULL_BONUS)} extra.`, "good", 5);
+  }
+  const message = $("message"), text = lesson?.text ?? "";
+  if (clock > messageUntil && message.textContent !== text) {
+    message.textContent = text;
+    message.className = text && "lesson";
+  }
+  for (const pad of pads) pad.classList.toggle("hint", pad.dataset.key === lesson?.pad);
+}
+
+function drawHud(dt: number) {
   setText("takings", money(sim.takings));
   setText("seats", `${sim.riders.length} of ${SEATS}`);
   pips.forEach((pip, i) => {
@@ -619,7 +692,7 @@ function drawHud() {
   }
   drawSpeed(speedCanvas, sim.speed * 3.6);
   $("speed").classList.toggle("over", sim.isBeeping);
-  if (clock > messageUntil && $("message").textContent) say("");
+  teach(dt);
   const chatter = radio.listen(sim);
   if (chatter) talk("Radio", "對講機", chatter, "radio");
   drawTalk();
@@ -698,7 +771,7 @@ function frame(time: number) {
   // The first frame can be stamped earlier than the moment the page started
   const passed = Math.max(0, timer.getDelta());
   const dt = Math.min(0.05, passed);
-  if (playing || driver) {
+  if ((playing || driver) && !loader.covering) {
     if (stage.watch(passed) && stage.quality !== quality) {
       quality = stage.quality;
       try {
@@ -721,7 +794,7 @@ function frame(time: number) {
       sound.update(sim.speed, input.throttle, sim.bus.slide, sim.isBeeping, place.inTunnel(sim.bus.x, sim.bus.z));
     }
     draw(dt);
-    if (playing) drawHud();
+    if (playing) drawHud(dt);
   } else {
     stage.rest();
     // Nothing moves while paused, so phones can cool down
@@ -731,12 +804,12 @@ function frame(time: number) {
   }
 }
 title();
-requestAnimationFrame(() => document.body.classList.add("ready"));
 sound.setMusic(save.music);
 const loop = (time: number) => {
   frame(time);
   requestAnimationFrame(loop);
 };
-stage.warm().finally(() => requestAnimationFrame(loop));
+requestAnimationFrame(loop);
+reveal();
 
 if (import.meta.env.DEV) Object.assign(window, { yaulok: { get sim() { return sim; }, get quality() { return stage.quality; }, save, start, garage, dateKey, auto(on: boolean) { driver = on ? new Driver() : undefined; }, stage, sight, redraw: () => draw(0), look(x: number, z: number, heading: number) { Object.assign(sim.bus, { x, z, heading }); snap = true; } } });

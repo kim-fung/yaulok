@@ -11,9 +11,15 @@ function fetchPicture(name: string, shrink: boolean) {
     image.src = `${import.meta.env.BASE_URL}scans/${small && shrink ? "small/" : ""}${name}.webp`;
     found = image.decode().then(() => image);
     loading.set(name, found);
+    const done = () => { arrived++; };
+    found.then(done, done);
   }
   return found;
 }
+
+/** How many pictures have arrived or failed, of those asked for so far. */
+let arrived = 0;
+export const pictures = () => ({ arrived, asked: loading.size });
 
 const textures = new Map<string, THREE.Texture>();
 

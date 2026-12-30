@@ -6,9 +6,33 @@
     <meta name="description" content="Drive a red minibus through a neon-lit corner of Hong Kong, and stop when someone shouts." />
     <meta name="theme-color" content="#1b1430" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='16' fill='%23fbf7ea'/><rect y='14' x='10' width='80' height='26' rx='8' fill='%23c4161c'/><rect x='10' y='44' width='80' height='30' fill='%23222c34'/><circle cx='30' cy='82' r='10'/><circle cx='70' cy='82' r='10'/></svg>" />
-    <title>Yau Lok 有落</title>
+    <title>Yau Lok! 有落</title>
+    <link rel="preload" as="image" href="/scans/loading-bus.webp" />
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div id="loader" role="progressbar" aria-label="Loading Yau Lok!" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="far"><div class="street"></div></div>
+      <div class="road"><div class="street"></div></div>
+      <div class="lines"></div>
+      <div class="ride"><div class="bus"><i></i><i></i></div></div>
+      <div class="rain"></div>
+      <p class="name"><span lang="zh-HK">有落</span> Yau Lok!</p>
+      <div class="wait-for">
+        <div id="loader-seats"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <p id="loader-words">Loading</p>
+        <p id="loader-failed" role="alert" hidden>The game couldn't load. Check your connection. <button type="button" onclick="location.reload()">Try again</button></p>
+      </div>
+    </div>
+    <script>
+      // Kept apart from the game, since this is for when the game never arrives
+      for (const type of ["error", "unhandledrejection"]) addEventListener(type, (event) => {
+        const loader = document.getElementById("loader");
+        if (loader.classList.contains("gone") || event.target instanceof HTMLImageElement || event.target.rel === "preload") return;
+        loader.classList.add("failed");
+        document.getElementById("loader-failed").hidden = false;
+      }, true);
+    </script>
     <canvas id="view" aria-label="A red minibus on a rainy Hong Kong street at night"></canvas>
     <div id="labels" aria-hidden="true"></div>
 

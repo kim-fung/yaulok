@@ -72,6 +72,8 @@ export interface Options {
   brakes?: number;
   /** Regulars who will turn up during the shift. */
   regulars?: { id: string; dest: number }[];
+  /** Holds the clock until someone gets on, for a first shift. */
+  patient?: boolean;
 }
 
 export class Sim {
@@ -109,13 +111,16 @@ export class Sim {
   /** Holding the brake stops the bus. Pressing it again reverses. */
   private latched = false;
   readonly length: number;
+  private patient: boolean;
+  private waited = 0;
 
-  constructor(emit: (event: SimEvent) => void, seed: number, { place = PLACES.kowloon, cars = place.cars, rivals = 2, length = place.shift, weather = "rain", engine = 0, brakes = 0, regulars = [] }: Options = {}) {
+  constructor(emit: (event: SimEvent) => void, seed: number, { place = PLACES.kowloon, cars = place.cars, rivals = 2, length = place.shift, weather = "rain", engine = 0, brakes = 0, regulars = [], patient = false }: Options = {}) {
     this.emit = emit;
     this.random = seeded(seed);
     this.place = place;
     this.weather = weather;
     this.length = length;
+    this.patient = patient;
     Object.assign(this.bus, place.start);
     this.pull = 9 * (1 + engine * 0.16);
     this.top = TOP + engine * 1.4;
@@ -128,7 +133,7 @@ export class Sim {
     while (this.groups.length < place.queues - 2) this.spawn(30);
   }
 
-  get left() { return Math.max(0, this.length - this.time); }
+  get left() { return Math.max(0, this.length + this.waited - this.time); }
   get speed() { return Math.hypot(this.bus.vx, this.bus.vz); }
   get isBeeping() { return this.beeping; }
   /** Whether anyone is about to get on or off where the bus is. */
@@ -144,6 +149,11 @@ export class Sim {
   step(dt: number, input: Input) {
     if (this.finished) return;
     this.time += dt;
+    if (this.patient) {
+      this.waited += dt;
+      this.nextPolice += dt;
+      this.patient = !this.riders.length;
+    }
     this.drive(dt, input);
     this.traffic.step(dt, this.time, this.bus, this.groups,
       (queue, car) => this.steal(queue as Group, car),
@@ -153,7 +163,7 @@ export class Sim {
     this.passengers(dt);
     this.queues(dt);
     this.patrol();
-    if (this.time >= this.length) {
+    if (this.time >= this.length + this.waited) {
       this.finished = true;
       this.emit({ type: "finished" });
     }

@@ -4,6 +4,14 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { buildCity } from "../src/city.ts";
+import { daylight, soaking } from "../src/materials.ts";
+import { PLACES } from "../src/plan.ts";
+import { pictures, scan as picture } from "../src/scans.ts";
+import type { Sim } from "../src/sim.ts";
+import { setSigns } from "../src/signs.ts";
+import { createSurroundings } from "../src/stage.ts";
+import { Minibus } from "../src/vehicles.ts";
 import { SHOPS, buildShop } from "./shops.ts";
 import { signs } from "./signs.ts";
 import { SPAN, WALLS, buildWall } from "./walls.ts";
@@ -326,13 +334,64 @@ async function walls() {
   return notes;
 }
 
+/** The loading screen: our minibus from the side, and a street going past behind it. Needs the finished pictures. */
+async function loading() {
+  const scene = new THREE.Scene(), place = PLACES.kowloon, city = buildCity(scene, place), bus = new Minibus(scene);
+  const around = picture("around-night", "#000", { shrink: false, mipmaps: false });
+  while (pictures().arrived < pictures().asked) await new Promise((done) => setTimeout(done, 200));
+  soaking.value = daylight.value = 0;
+  setSigns(0);
+  scene.environment = createSurroundings(renderer, around);
+  const air = new THREE.HemisphereLight(0x7480b0, 0x3c3230, 0.7), lamp = new THREE.DirectionalLight(0xffe2c0, 0);
+  scene.add(air, lamp);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.setPixelRatio(1);
+  renderer.setRenderTarget(null);
+  const shoot = (camera: THREE.Camera, width: number, height: number, clear: number) => {
+    renderer.setSize(width * 2, height * 2, false);
+    renderer.setClearColor(0x000000, clear);
+    renderer.render(scene, camera);
+    const small = canvas(width, height);
+    small.ctx.imageSmoothingQuality = "high";
+    small.ctx.drawImage(renderer.domElement, 0, 0, width, height);
+    return small;
+  };
+
+  // The side of a whole block, from across the road. Smearing it round its own ends lets it go past for ever.
+  const block = place.blocks[5], long = block.maxZ - block.minZ, high = 11, wide = 1536, tall = Math.round((wide * high) / long);
+  const across = new THREE.OrthographicCamera(-long / 2, long / 2, high, 0, 0.1, 40);
+  across.position.set(block.maxX + 7, 0, (block.minZ + block.maxZ) / 2);
+  across.rotation.y = Math.PI / 2;
+  bus.root.visible = false;
+  const sharp = shoot(across, wide, tall, 1), street = canvas(wide, tall), smear = 90;
+  for (let i = 0; i < smear; i++) for (const lap of [-wide, 0, wide]) {
+    street.ctx.globalAlpha = 1 / (i + 1);
+    street.ctx.drawImage(sharp.element, lap + i - smear / 2, 0);
+  }
+
+  // The driver's side, heading right
+  city.dispose();
+  bus.root.visible = true;
+  for (const part of bus.root.children.slice(3)) part.visible = false;
+  bus.update({ bus: { x: 0, z: 0, heading: 0, forward: 0, steer: 0 }, doors: false, riders: Array(11).fill({}), isBeeping: false } as unknown as Sim, false, 0, 0);
+  air.intensity = 1.5;
+  lamp.intensity = 2.4;
+  lamp.position.set(-5, 9, 3);
+  const side = new THREE.OrthographicCamera(-3.7, 3.7, 3.05, -0.05, 0.1, 20);
+  side.position.set(-8, 0, 0);
+  side.rotation.y = -Math.PI / 2;
+  const notes = [await send("loading-street", street.element, 0.6), await send("loading-bus", shoot(side, 740, 310, 0).element, 0.86)];
+  renderer.toneMapping = THREE.NoToneMapping;
+  return notes;
+}
+
 /** Copies of the finished pictures for phones, with the large ones at half the size. Run this after any other job. */
 async function phones() {
   const notes = [];
   for (const path of Object.keys(import.meta.glob("../public/scans/*.webp"))) {
     const name = path.slice(path.lastIndexOf("/") + 1, -5);
-    // Skies are used at full size
-    if (/^(sky|around)-/.test(name)) continue;
+    // Skies and the loading screen are used at full size
+    if (/^(sky|around|loading)-/.test(name)) continue;
     const image = new Image();
     image.src = `/scans/${name}.webp?${Date.now()}`;
     await image.decode();
@@ -356,7 +415,7 @@ const jobs = {
     await sky("industrial_sunset_02_puresky", "sky-dusk"), await sky("evening_road_01_puresky", "sky-dawn"), await sky("overcast_soil_puresky", "sky-cloud"),
     await surroundings("cobblestone_street_night", "around-night"), await surroundings("festival_island_dusk", "around-dusk"), await surroundings("venice_dawn_1", "around-dawn"),
   ],
-  trees, cooler, shops, walls, phones,
+  trees, cooler, shops, walls, loading, phones,
   signs: async () => {
     const { paint, light, list } = await signs();
     const notes = [await send("signs", paint, 0.86), await send("signs-light", light, 0.9)];

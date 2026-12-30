@@ -1,4 +1,4 @@
-# Yau Lok 有落
+# Yau Lok! 有落
 
 ### [▶ Play in your browser](https://kim-fung.github.io/yaulok/)
 
@@ -36,6 +36,8 @@ npm run dev
 | Pause, mute | P, M | Buttons |
 | Music on or off | B | In the pause menu |
 
+Your first shift shows you how as you go, and its clock waits until someone gets on. "How to play" is on the title and pause screens after that.
+
 - Stop beside people who are waving. Their label shows where they want to go.
 - Stop in the lit bay at a landmark to let its passengers off. Quick, smooth rides earn bigger tips.
 - People marked **?** have no landmark. Within half a minute they shout, and you have ten seconds to stop by any kerb.
@@ -61,6 +63,7 @@ Vehicles, people and landmarks are built in code. Shops, building fronts and tre
 - `src/materials.ts`, `src/scans.ts`, `src/stage.ts` and `src/shading.ts`: surfaces, light, rain and wet reflections
 - `src/sight.ts` and `src/pace.ts`: what keeps it smooth, by leaving out what buildings hide and choosing how sharp to draw
 - `src/sound.ts` and `src/music.ts`: engine, alarms, shouts and music
+- `src/loader.ts` and `src/lessons.ts`: the loading screen, and what new drivers are told
 - `src/map.ts` and `src/main.ts`: the map, display, controls and game loop
 
 To remake the pictures, run `node tools/bake.mjs --fetch` and `npm run dev`, open `/tools/bake.html` and call `bake(name)` in the console for each job in `tools/bake.ts`. Run `bake("phones")` last, which makes the smaller copies that phones use.
