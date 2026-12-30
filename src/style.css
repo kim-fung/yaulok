@@ -60,8 +60,8 @@ header { display: flex; align-items: stretch; gap: 10px; }
 .board b { display: block; font-size: 1.6rem; line-height: 1.1; font-weight: 800; color: var(--red); white-space: nowrap; }
 #pips { display: grid; grid-template-columns: repeat(8, 13px); gap: 3px; margin-top: 4px; }
 #pips i { height: 11px; border-radius: 3px 3px 1px 1px; background: var(--shade); box-shadow: inset 0 0 0 1px rgb(29 26 38 / 0.35); }
-#clock-board.low { background: var(--red); }
-#clock-board.low span, #clock-board.low b { color: #fff; }
+.board.low { background: var(--red); }
+.board.low span, .board.low b { color: #fff; }
 #combo { position: relative; padding-bottom: 12px; }
 #combo span { color: var(--ink); }
 #combo span b { display: inline; font-size: 1.05rem; line-height: 1; color: inherit; }
@@ -165,6 +165,18 @@ kbd { display: inline-block; min-width: 1.7em; margin-left: 3px; padding: 1px 6p
 .routes b { font-size: 1.1rem; }
 .routes span { font-size: 0.85rem; font-weight: 500; }
 button:disabled { color: var(--soft); background: var(--shade); border-color: #a49e92; cursor: default; }
+.stars { display: inline-flex; gap: 2px; font-size: 1.15rem; line-height: 1; }
+.stars i { font-style: normal; color: transparent; -webkit-text-stroke: 1.2px var(--soft); }
+.stars .on { color: #f2a900; -webkit-text-stroke-color: #7a4d00; }
+.won-stars .stars { font-size: 2.7rem; gap: 6px; }
+.missions ul { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.missions li button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; height: 100%; padding: 9px 12px; text-align: left; line-height: 1.25; }
+.missions li span { font-size: 0.85rem; font-weight: 500; }
+.missions li b span { display: block; margin-top: 2px; font: 700 0.95rem/1.2 var(--hk); color: var(--red); }
+.missions li .stars { font-size: 1.15rem; margin-top: auto; }
+.brief dt, .brief dd { display: flex; align-items: center; }
+.brief dd { justify-content: flex-end; font-weight: 600; }
+.brief .won::after { content: "✓"; margin-left: 8px; color: #1b7a3a; font-weight: 800; }
 .news { padding: 8px 12px; background: var(--gold); border-radius: 6px; font-weight: 600; }
 .garage { max-height: calc(100dvh - 40px); overflow: auto; overscroll-behavior: contain; }
 .garage h1 span { font-size: 2.6rem; }
@@ -258,6 +270,8 @@ button:disabled { color: var(--soft); background: var(--shade); border-color: #a
   #message { margin-top: 5px; padding: 4px 12px; font-size: 0.9rem; }
   #map { width: 128px; }
   .title h1 span { font-size: 3rem; display: inline; }
+  .card.missions { width: min(720px, 100%); }
+  .missions ul { grid-template-columns: repeat(4, 1fr); }
   .card.help { width: min(640px, 100%); }
   #loader-seats { grid-template-columns: repeat(16, 20px); }
   .card { padding: 14px 20px 16px; }

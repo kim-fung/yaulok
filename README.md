@@ -11,6 +11,7 @@ A browser game about driving a red minibus through neon-lit Kowloon and out to t
 ![The minibus on a country road at dusk, with trees and hills around it](public/highway.jpg)
 
 - **Two routes.** Kowloon is a three-minute shift. The New Territories run takes five, through a tunnel and along a fast road to a village terminus. It opens once you have earned $400.
+- **Eight missions.** Carry soup without spilling it, catch the last ferry, or drive home through a typhoon. Each has three stars to win, and every star pays.
 - **A garage.** Takings are saved. Spend them on the engine, brakes, paint, horns and destination boards.
 - **Today's shift.** The same streets, weather and passengers for everyone, on a standard bus. It changes every day.
 - **Combos.** Neat stops, quick drop-offs, near misses and full buses in a row double your tips, then triple them.
@@ -66,6 +67,7 @@ Vehicles, people and landmarks are built in code. Shops, building fronts and tre
 - `src/materials.ts`, `src/scans.ts`, `src/stage.ts` and `src/shading.ts`: surfaces, light, rain and wet reflections
 - `src/sight.ts` and `src/pace.ts`: what keeps it smooth, by leaving out what buildings hide and choosing how sharp to draw
 - `src/sound.ts` and `src/music.ts`: engine, alarms, shouts and music
+- `src/missions.ts`: the missions and how they are scored
 - `src/card.ts`: the picture to share
 - `src/voices.ts` and `tools/record.html`: recorded shouts, made with `npm run voices`
 - `public/sw.js`: keeps the game for playing with no connection

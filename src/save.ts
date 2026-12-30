@@ -50,6 +50,8 @@ export interface Save {
   /** How many chapters of each regular's story have been told. */
   stories: Record<string, number>;
   best: Record<PlaceId, number>;
+  /** Most stars won on each mission. */
+  stars: Record<string, number>;
   daily: { date: string; best: number };
   music: boolean;
 }
@@ -61,7 +63,7 @@ const FREE = ["red", "standard", "yaulok"];
 
 export const newSave = (): Save => ({
   money: 0, earned: 0, parts: { engine: 0, brakes: 0 }, owned: [...FREE], fitted: { paint: "red", horn: "standard", board: "yaulok" },
-  stories: {}, best: { kowloon: 0, hills: 0 }, daily: { date: "", best: 0 }, music: true,
+  stories: {}, stars: {}, best: { kowloon: 0, hills: 0 }, daily: { date: "", best: 0 }, music: true,
 });
 
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem">;
@@ -84,6 +86,7 @@ export function load(storage?: Storage): Save {
       if (id && save.owned.includes(id) && trim(id).kind === kind) save.fitted[kind] = id;
     }
     for (const [id, chapter] of Object.entries(old.stories ?? {})) save.stories[id] = count(chapter, 99);
+    for (const [id, stars] of Object.entries(old.stars ?? {})) save.stars[id] = count(stars, 3);
     for (const id of Object.keys(save.best) as PlaceId[]) save.best[id] = Math.max(save.best[id], count(old.best?.[id]));
     if (typeof old.daily?.date === "string") save.daily = { date: old.daily.date, best: count(old.daily.best) };
     save.music = old.music !== false;
@@ -121,6 +124,14 @@ export function fit(save: Save, id: string) {
   }
   save.fitted[kind] = id;
   return true;
+}
+
+/** Keeps the most stars won on a mission, and pays for each new one. */
+export function award(save: Save, id: string, stars: number, each: number) {
+  const more = Math.max(0, stars - (save.stars[id] ?? 0));
+  save.stars[id] = (save.stars[id] ?? 0) + more;
+  save.money += more * each;
+  return more * each;
 }
 
 /** Adds a shift's takings to the savings. A shift that lost money costs nothing. */

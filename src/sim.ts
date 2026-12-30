@@ -84,6 +84,17 @@ export interface Options {
   regulars?: { id: string; dest: number }[];
   /** Holds the clock until someone gets on, for a first shift. */
   patient?: boolean;
+  /** The landmark to start at, and who is already aboard: how many people for each landmark. */
+  from?: number;
+  aboard?: [dest: number, count: number][];
+  /** Leaves nobody waiting on the pavements. */
+  quiet?: boolean;
+  /** Everyone wants letting off wherever they shout. */
+  anywhere?: boolean;
+  /** Whether there are speed checks. */
+  police?: boolean;
+  /** How hard gusts push the bus. */
+  wind?: number;
 }
 
 export class Sim {
@@ -133,8 +144,11 @@ export class Sim {
   readonly length: number;
   private patient: boolean;
   private waited = 0;
+  private quiet: boolean;
+  private anywhere: boolean;
+  private wind: number;
 
-  constructor(emit: (event: SimEvent) => void, seed: number, { place = PLACES.kowloon, cars = place.cars, rivals = 2, length = place.shift, weather = "rain", engine = 0, brakes = 0, regulars = [], patient = false }: Options = {}) {
+  constructor(emit: (event: SimEvent) => void, seed: number, { place = PLACES.kowloon, cars = place.cars, rivals = 2, length = place.shift, weather = "rain", engine = 0, brakes = 0, regulars = [], patient = false, from, aboard = [], quiet = false, anywhere = false, police = true, wind = 0 }: Options = {}) {
     this.emit = emit;
     this.random = seeded(seed);
     this.place = place;
@@ -142,15 +156,23 @@ export class Sim {
     this.length = length;
     this.patient = patient;
     this.comboTime = place.far > 200 ? 45 : 24;
-    Object.assign(this.bus, place.start);
+    const stop = from === undefined ? undefined : place.stops[from];
+    const start = stop ? { x: stop.x + stop.nx * 2, z: stop.z + stop.nz * 2, heading: Math.atan2(stop.nz, -stop.nx) } : place.start;
+    Object.assign(this.bus, start);
+    this.quiet = quiet;
+    this.anywhere = anywhere;
+    this.wind = wind;
+    if (!police) this.nextPolice = Infinity;
     this.pull = 9 * (1 + engine * 0.16);
     this.top = TOP + engine * 1.4;
     this.stopping = 17 * GRIP[weather].brake * (1 + brakes * 0.2);
     this.side = GRIP[weather].side;
     this.regulars = regulars.map((r, i) => ({ ...r, at: length * (0.14 + i * 0.36) }));
-    this.traffic = new Traffic(place, cars, rivals, this.random, place.start);
+    this.traffic = new Traffic(place, cars, rivals, this.random, start);
+    for (const [dest, count] of aboard) for (let i = 0; i < count; i++) this.riders.push({ id: this.ids++, dest, fare: 10, mood: 1, shoutAt: 0, told: false, reached: false });
+    if (quiet) return;
     // The first passengers are straight ahead on the left, and going just round the corner
-    this.addGroup(place.firstSpot, 3, place.first, 200);
+    this.addGroup(place.firstSpot, 3, anywhere ? undefined : place.first, 200);
     while (this.groups.length < place.queues - 2) this.spawn(30);
   }
 
@@ -235,6 +257,8 @@ export class Sim {
     if (!throttle && !brake) forward -= Math.sign(forward) * Math.min(Math.abs(forward), (1.8 + Math.abs(forward) * 0.06) * dt);
     if (drift) forward -= Math.sign(forward) * Math.min(Math.abs(forward), 5 * dt);
     slide *= Math.exp(-(drift ? 1.7 : this.side) * dt);
+    // Gusts blow across the map from the harbour, with calm spells between
+    if (this.wind) slide -= this.wind * Math.max(0, Math.sin(this.time * 0.9) + Math.sin(this.time * 0.37) - 0.5) * Math.sin(bus.heading - 0.6) * Math.min(1, Math.abs(forward) / 6) * dt;
     bus.steer += clamp(steer - bus.steer, -5.5 * dt, 5.5 * dt);
     const pace = Math.abs(forward);
     const turn = bus.steer * Math.min(1, pace / 5) * (1.75 - 0.95 * Math.min(1, pace / TOP)) * (drift ? 1.5 : 1) * Math.sign(forward);
@@ -440,7 +464,7 @@ export class Sim {
     const free = this.free(clear);
     if (!free.length) return;
     const spot = free[Math.floor(this.random() * free.length)];
-    const anywhere = this.random() < 0.22;
+    const anywhere = this.random() < 0.22 || this.anywhere;
     // Most people want a proper ride, and a few are only going round the corner
     const least = this.random() < 0.75 ? far : 90;
     const choices = stops.filter((s) => manhattan(s, spot) > least);
@@ -461,6 +485,7 @@ export class Sim {
   }
 
   private queues(dt: number) {
+    if (this.quiet) return;
     this.greet();
     for (const group of [...this.groups]) {
       if (this.beside(group.spot)) continue;

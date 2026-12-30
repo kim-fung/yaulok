@@ -4,11 +4,12 @@ import { buildCity } from "./city.ts";
 import { ADDRESS, drawCard, share, snapshot, type Result } from "./card.ts";
 import { Lessons } from "./lessons.ts";
 import { loader, painted } from "./loader.ts";
+import { Attempt, MISSIONS, STAR_PAY, aims, mission, missionShift } from "./missions.ts";
 import { StreetMap, drawSpeed } from "./map.ts";
 import { People } from "./people.ts";
 import { PLACES, clamp, wrap, type PlaceId } from "./plan.ts";
 import { Radio } from "./radio.ts";
-import { HILLS_FROM, PARTS, TRIMS, bank, buyPart, fit, load, partPrice, store, trim, type PartId, type TrimKind } from "./save.ts";
+import { HILLS_FROM, PARTS, TRIMS, award, bank, buyPart, fit, load, partPrice, store, trim, type PartId, type TrimKind } from "./save.ts";
 import { TIMES, WEATHERS, dailyShift, dateKey, firstShift, newShift, type Shift } from "./shift.ts";
 import { DOUBLE, FINE, FULL_BONUS, SEATS, SHOUT_TIME, Sim, TRIPLE, rank, type Input, type Move, type SimEvent } from "./sim.ts";
 import { Sight } from "./sight.ts";
@@ -80,12 +81,18 @@ let spare = 0;
 let shake = 0;
 let messageUntil = 0;
 let lessons: Lessons | undefined;
+/** The mission being played, if this isn't an ordinary shift. */
+let attempt: Attempt | undefined;
 let lastTick = 0;
 let input: Input = { throttle: 0, brake: 0, steer: 0, drift: false };
 const held = new Set<string>();
 
 /** The daily shift is the same for everyone, so it uses a standard bus and leaves out the stories. */
 function newSim() {
+  if (shift.mission) {
+    const { seconds, options } = mission(shift.mission);
+    return new Sim((event) => onEvent(event), shift.seed, { place, weather: shift.weather, length: seconds, police: false, ...options, ...save.parts });
+  }
   const fair = Boolean(shift.daily);
   const regulars = fair || !save.earned ? [] : waiting(shift.place, save.stories).slice(0, 2).map(({ id, dest }) => ({ id, dest }));
   return new Sim((event) => onEvent(event), shift.seed, { place, weather: shift.weather, regulars, patient: !fair && !save.earned, ...(fair ? {} : save.parts) });
@@ -195,6 +202,37 @@ function pop(text: string, tone = "") {
 
 const MOVES: Record<Move, string> = { neat: "Neat stop", quick: "Quick drop-off", close: "Near miss!", full: "Full bus" };
 
+/** Money means nothing during a mission, so some things are said differently or not at all. Returns whether it has been dealt with. */
+function missionEvent(event: SimEvent, goal: string) {
+  switch (event.type) {
+    case "finished": return true;
+    case "combo":
+    case "comboLost":
+      if (goal === "combo" && event.type === "combo") {
+        sound.combo(event.count);
+        pop(MOVES[event.move], "move");
+      } else if (goal === "combo") pop("Combo over", "bad");
+      return true;
+    case "alighted":
+      sound.coins(event.rider.id % 5);
+      return true;
+    case "full":
+      sound.full();
+      return true;
+    case "late":
+      sound.bad();
+      say("Too slow. That one doesn't count.", "bad");
+      return true;
+    case "crash":
+      sound.crash(event.force);
+      shake = Math.min(1, 0.35 + event.force / 20);
+      if (goal === "soup") say("That spilled a lot of soup!", "bad", 2);
+      return true;
+    case "beeping": return true;
+    default: return false;
+  }
+}
+
 function onEvent(event: SimEvent) {
   if (event.type === "boarded") {
     const { spot } = event.group;
@@ -206,6 +244,10 @@ function onEvent(event: SimEvent) {
     people.walk(from, new THREE.Vector3(sim.bus.x - edge.nx * (edge.distance + 2.6) + edge.nz * along, 0, sim.bus.z - edge.nz * (edge.distance + 2.6) + edge.nx * along), event.rider.id, true);
   }
   if (!playing) return;
+  if (attempt) {
+    attempt.hear(event);
+    if (missionEvent(event, attempt.mission.goal)) return;
+  }
   switch (event.type) {
     case "boarded":
       sound.board();
@@ -336,10 +378,59 @@ function title() {
         ? `<button class="primary" type="button" data-go="hills"><b>New Territories</b><span>5 minutes${save.best.hills ? `. Best ${money(save.best.hills)}` : ""}</span></button>`
         : `<button type="button" disabled><b>New Territories</b><span>Opens when you've earned ${money(HILLS_FROM)}</span></button>`}
       <button type="button" data-go="daily"><b>Today's shift</b><span>${describe(today)}${played ? `. Best ${money(save.daily.best)}` : ""}</span></button>
+      <button type="button" data-go="missions"><b>Missions</b><span>${starCount()} of ${MISSIONS.length * 3} stars</span></button>
       <button type="button" data-go="garage"><b>Garage</b><span>You have ${money(save.money)}</span></button>
+      <button type="button" data-go="help"><b>How to play</b></button>
     </div>
-    <div class="actions"><button type="button" data-go="help">How to play</button></div>
   </div>`);
+}
+
+const starCount = () => MISSIONS.reduce((sum, { id }) => sum + (save.stars[id] ?? 0), 0);
+const starRow = (won: number) => `<span class="stars" role="img" aria-label="${won} of 3 stars">${[0, 1, 2].map((i) => `<i${i < won ? ' class="on"' : ""}>★</i>`).join("")}</span>`;
+
+function missions() {
+  if (!driver) {
+    idle();
+    prepare(newShift(place.id, randomSeed()));
+  }
+  show(`<div class="card title missions"><h1 tabindex="-1">Missions</h1>
+    <p>Each new star pays ${money(STAR_PAY)}. Fares and tips don't count here.</p>
+    <ul>${MISSIONS.map(({ id, name, zh, place: where }) => {
+      const open = where === "kowloon" || hillsOpen();
+      return `<li><button type="button" data-mission="${id}" ${open ? "" : "disabled"}><b>${name} <span lang="zh-HK">${zh}</span></b><span>${open ? PLACES[where].name : `Opens when you've earned ${money(HILLS_FROM)}`}</span>${starRow(save.stars[id] ?? 0)}</button></li>`;
+    }).join("")}</ul>
+    <div class="actions"><button class="primary" type="button" data-go="title">Done</button></div></div>`);
+}
+
+function brief(id: string) {
+  const it = mission(id), won = save.stars[id] ?? 0;
+  show(`<div class="card title brief"><h1 tabindex="-1"><span lang="zh-HK">${it.zh}</span> ${it.name}</h1>
+    <p>${it.brief}</p>
+    <dl>${aims(it).map((aim, i) => `<dt>${starRow(i + 1)}</dt><dd${i < won ? ' class="won"' : ""}>${aim}</dd>`).join("")}<dt>Time</dt><dd>${Math.floor(it.seconds / 60)}:${String(it.seconds % 60).padStart(2, "0")}</dd></dl>
+    <div class="actions"><button class="primary" type="button" data-start="${id}">Start</button><button type="button" data-go="missions">Back</button></div></div>`);
+}
+
+/** The end of a mission, whether or not it went well. */
+function debrief(done: Attempt) {
+  playing = false;
+  release();
+  sound.quiet();
+  hush();
+  const { stars, summary, mission: it } = done;
+  if (stars) sound.full();
+  else sound.bad();
+  const before = save.stars[it.id] ?? 0, pay = award(save, it.id, stars, STAR_PAY);
+  store(save, disk);
+  hud.hidden = true;
+  labels.replaceChildren();
+  tags.clear();
+  const open = MISSIONS.filter((m) => m.place === "kowloon" || hillsOpen()), next = open[(open.indexOf(it) + 1) % open.length];
+  show(`<div class="card brief"><h1 tabindex="-1"><span lang="zh-HK">${it.zh}</span> ${stars === 3 ? "Perfect!" : stars ? "Done!" : "Not this time"}</h1>
+    <p class="won-stars">${starRow(stars)}</p>
+    <p>${summary}</p>
+    ${pay ? `<p class="news">${stars - before} new ${stars - before === 1 ? "star" : "stars"}. You've been paid ${money(pay)}.</p>` : ""}
+    <dl>${aims(it).map((aim, i) => `<dt>${starRow(i + 1)}</dt><dd${i < stars ? ' class="won"' : ""}>${aim}</dd>`).join("")}</dl>
+    <div class="actions"><button class="${stars === 3 ? "" : "primary"}" type="button" data-start="${it.id}">Try again</button><button class="${stars === 3 ? "primary" : ""}" type="button" data-mission="${next.id}">Next mission</button><button type="button" data-go="missions">All missions</button></div></div>`);
 }
 
 /** Opened from the title screen or a paused shift, and goes back to whichever it was. */
@@ -403,13 +494,17 @@ function start(next: Shift) {
   clock = spare = shake = lastTick = messageUntil = 0;
   radio = new Radio();
   gifts = [];
+  attempt = next.mission ? new Attempt(mission(next.mission)) : undefined;
+  setText("takings-label", "Takings");
+  setText("clock-label", attempt ? "Time left" : "Shift ends");
   nextStrike = 9;
-  lessons = save.earned || next.daily ? undefined : new Lessons(touch.matches);
+  lessons = save.earned || next.daily || next.mission ? undefined : new Lessons(touch.matches);
   panel.hidden = true;
   hud.hidden = false;
   measure();
   playing = true;
   if (lessons) say("", "", 0);
+  else if (attempt) say(`${aims(attempt.mission)[0]}!`, "", 5);
   else say(`${describe(next)}.${next.weather === "storm" ? " The road is slippery." : ""}`, "", 4);
 }
 
@@ -512,10 +607,13 @@ function garage(focus?: string) {
 panel.addEventListener("click", (event) => {
   const button = (event.target as HTMLElement).closest("button");
   if (!button) return;
-  const { go, part, trim: chosen } = button.dataset;
+  const { go, part, trim: chosen, mission: picked, start: begin } = button.dataset;
+  if (picked) return brief(picked);
+  if (begin) return void travel(missionShift(mission(begin)));
   if (go === "kowloon" || go === "hills") travel(save.earned ? newShift(go as PlaceId, randomSeed()) : firstShift(randomSeed()));
   else if (go === "daily") travel(dailyShift(new Date()));
-  else if (go === "again") travel(shift.daily ? dailyShift(new Date()) : save.earned ? newShift(shift.place, randomSeed()) : firstShift(randomSeed()));
+  else if (go === "missions") missions();
+  else if (go === "again") travel(shift.mission ? shift : shift.daily ? dailyShift(new Date()) : save.earned ? newShift(shift.place, randomSeed()) : firstShift(randomSeed()));
   else if (go === "resume") resume();
   else if (go === "title") title();
   else if (go === "help") help();
@@ -703,7 +801,12 @@ function teach(dt: number) {
 }
 
 function drawHud(dt: number) {
-  setText("takings", money(sim.takings));
+  if (attempt) {
+    const [label, value] = attempt.progress(sim);
+    setText("takings-label", label);
+    setText("takings", value);
+  } else setText("takings", money(sim.takings));
+  $("takings-board").classList.toggle("low", attempt?.mission.goal === "soup" && sim.speed > 50 / 3.6);
   setText("seats", `${sim.riders.length} of ${SEATS}`);
   pips.forEach((pip, i) => {
     const rider = sim.riders[i];
@@ -720,10 +823,10 @@ function drawHud(dt: number) {
     lastTick = left;
     sound.tick();
   }
-  $("combo").hidden = !sim.combo;
+  $("combo").hidden = !sim.combo || (attempt && attempt.mission.goal !== "combo") || false;
   if (sim.combo) {
     setText("combo-count", String(sim.combo));
-    setText("combo-tips", sim.bonus > 1 ? `Tips ×${sim.bonus}` : `${DOUBLE - sim.combo} more for ×2`);
+    setText("combo-tips", attempt ? "Keep going" : sim.bonus > 1 ? `Tips ×${sim.bonus}` : `${DOUBLE - sim.combo} more for ×2`);
     $("combo-left").style.transform = `scaleX(${clamp(sim.comboLeft / sim.comboTime, 0, 1).toFixed(3)})`;
     $("combo").classList.toggle("hot", sim.bonus > 1);
   }
@@ -840,6 +943,8 @@ function frame(time: number) {
       spare -= STEP;
       input = driver ? driver.drive(sim, STEP) : readInput();
       sim.step(STEP, input);
+      attempt?.step(sim, STEP);
+      if (attempt?.over && playing) debrief(attempt);
       if (driver && sim.finished) {
         prepare({ ...shift, seed: randomSeed() });
       }

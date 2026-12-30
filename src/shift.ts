@@ -10,7 +10,7 @@ export const GRIP: Record<Weather, { side: number; brake: number }> = {
   clear: { side: 8.6, brake: 1.06 }, rain: { side: 7.5, brake: 1 }, mist: { side: 7.9, brake: 1 }, storm: { side: 5, brake: 0.86 },
 };
 
-export interface Shift { seed: number; place: PlaceId; time: Time; weather: Weather; /** The date, for the shift that is the same for everyone. */ daily?: string }
+export interface Shift { seed: number; place: PlaceId; time: Time; weather: Weather; /** The date, for the shift that is the same for everyone. */ daily?: string; mission?: string }
 
 const pick = <T>(random: () => number, list: readonly T[]) => list[Math.floor(random() * list.length)];
 
