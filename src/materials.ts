@@ -67,6 +67,8 @@ interface Finish {
   wet?: number;
   /** How much of the light from signs it picks up. */
   glow?: number;
+  /** How much of that light's colour shows, from 0 to 1. Under a green sign, a red minibus would otherwise look like a green one. */
+  tinge?: number;
   /** How uneven its colour is over several metres. Only for things that never move. */
   aged?: number;
   /** How much of it has rubbed away, as with paint on a road. */
@@ -96,10 +98,10 @@ const PAINTED = color_fragment.replace("diffuseColor *= vColor;", "diffuseColor.
  * Standard material that also picks up light from nearby signs. Its transparency
  * channel goes above 1 where the surface is wet enough to mirror the street.
  */
-export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet = 0, glow = 1, aged = 0, worn = 0, packed, card, driven, lamplit }: Finish = {}) {
+export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet = 0, glow = 1, tinge = 1, aged = 0, worn = 0, packed, card, driven, lamplit }: Finish = {}) {
   const material = new THREE.MeshStandardMaterial({ roughness: 0.85, ...options });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, shared, { wetness: { value: wet }, glowAmount: { value: glow }, aged: { value: aged }, worn: { value: worn } });
+    Object.assign(shader.uniforms, shared, { wetness: { value: wet }, glowAmount: { value: glow }, tinge: { value: tinge }, aged: { value: aged }, worn: { value: worn } });
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vPlace;\nvarying float vUp;")
       .replace("#include <project_vertex>", `#include <project_vertex>
@@ -118,7 +120,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
         varying float vUp;
         uniform sampler2D lightMapTop;
         uniform vec4 lightArea;
-        uniform float wetness, glowAmount, soaking, aged, worn;
+        uniform float wetness, glowAmount, tinge, soaking, aged, worn;
         uniform vec3 siren, sirenTint;
         float dots(vec2 p) {
           p = fract(p * vec2(123.34, 456.21));
@@ -149,6 +151,7 @@ export function city(options: THREE.MeshStandardMaterialParameters = {}, { wet =
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         ${lamplit ? "totalEmissiveRadiance *= diffuseColor.rgb;" : ""}
         vec3 spill = texture2D(lightMapTop, (vPlace.xz - lightArea.xy) / lightArea.zw).rgb;
+        spill = mix(vec3(dot(spill, vec3(0.3, 0.59, 0.11))), spill, tinge);
         totalEmissiveRadiance += diffuseColor.rgb * spill * glowAmount * 1.9 * exp(-max(vPlace.y - 1.0, 0.0) / 9.0);`)
       .replace("#include <fog_fragment>", `#include <fog_fragment>
         gl_FragColor.a += soaked * mix(0.4, 1.0, puddle);`);
@@ -338,7 +341,7 @@ export const mats = {
   fixed: city({ vertexColors: true, roughness: 0.75 }, { aged: 0.35 }),
   concrete: city({ vertexColors: true, map: scan("concrete", "#a5a39c"), normalMap: bumps("concrete"), roughnessMap: bumps("concrete"), roughness: 1 }, { aged: 0.4, packed: "scan" }),
   /** Car paint, seen from both sides since it is so thin. */
-  shiny: city({ vertexColors: true, roughness: 0.28, side: THREE.DoubleSide }, { glow: 0.8, driven: true }),
+  shiny: city({ vertexColors: true, roughness: 0.28, side: THREE.DoubleSide }, { glow: 0.8, tinge: 0.4, driven: true }),
   tinted: city({ vertexColors: true, roughness: 0.05, metalness: 0.35 }, { glow: 0.15 }),
   chrome: city({ vertexColors: true, roughness: 0.3, metalness: 0.8 }, { glow: 0.5 }),
   /** Things that give off their own light. Colours above 1 bloom. */

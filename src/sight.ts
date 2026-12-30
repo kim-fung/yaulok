@@ -10,7 +10,7 @@ export class Sight {
   solids: Solid[] = [];
   private near: THREE.Box3[] = [];
   private frustum = new THREE.Frustum();
-  private eye = new THREE.Vector3();
+  readonly eye = new THREE.Vector3();
 
   aim(camera: THREE.PerspectiveCamera) {
     this.frustum.setFromProjectionMatrix(toScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));

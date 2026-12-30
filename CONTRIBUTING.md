@@ -25,7 +25,8 @@ Every push and pull request is tested and built. Anything pushed to `main` is pu
 | `src/screens.ts`, `src/lessons.ts`, `src/loader.ts` | Menus, what new drivers are told, and the loading screen |
 | `src/map.ts`, `src/card.ts` | The street map, speed display and the picture to share |
 | `src/city.ts`, `src/hills.ts`, `src/landmarks.ts`, `src/signs.ts` | Streets, countryside, landmarks and neon |
-| `src/bodies.ts`, `src/vehicles.ts`, `src/people.ts` | Vehicles and people |
+| `src/bodies.ts`, `src/vehicles.ts` | Vehicles |
+| `src/figures.ts`, `src/people.ts` | What people look like, and how they walk, wait and wave |
 | `src/stage.ts`, `src/materials.ts`, `src/shading.ts`, `src/scans.ts`, `src/textures.ts` | Light, rain, wet reflections and surfaces |
 | `src/sight.ts`, `src/pace.ts` | What keeps it smooth: leaving out what buildings hide, and choosing how sharp to draw |
 | `src/sound.ts`, `src/music.ts`, `src/voices.ts` | Engine, alarms, music and shouts |

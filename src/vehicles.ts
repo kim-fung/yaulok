@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CREAM, DOOR, DRESSED, RED, decalMaterial, decker, doorLeaf, minibus, sedan, soft, van, type Look, type Parts } from "./bodies.ts";
-import { ball, box, city, daylight, mats, merge, paint, sendOnly, shadow, siren, tube } from "./materials.ts";
+import { box, city, daylight, mats, merge, paint, sendOnly, shadow, siren, tube } from "./materials.ts";
+import { DRIVER, OFFICER, lookOf, statue } from "./figures.ts";
 import type { PlaceId } from "./plan.ts";
 import type { Sight } from "./sight.ts";
 import { SEATS, type Sim } from "./sim.ts";
@@ -89,22 +90,8 @@ export class Cars {
   }
 }
 
-const SHIRTS = [0xa8483a, 0x35557f, 0xc9c2b2, 0x44694e, 0x9a7e3c, 0x5f4470, 0x2c3440, 0xa9748a];
-const SKIN = [0xc99878, 0xb58566, 0xd6aa8a];
-
-/** Someone sitting down, seen from the chest up. */
-function sitter(x: number, z: number, shirt: number, skin: number, hair: number, long = false): Parts {
-  const at = (g: THREE.BufferGeometry, color: number) => paint(g.translate(x, 0, z), color);
-  return [
-    at(new THREE.LatheGeometry([[0.15, 0], [0.17, 0.2], [0.195, 0.36], [0.17, 0.45], [0.075, 0.5], [0.055, 0.6]].map(([r, y]) => new THREE.Vector2(r, y)), 16).scale(1.12, 1, 0.7).translate(0, 1.18, 0), shirt),
-    ...[-1, 1].map((side) => at(new THREE.CapsuleGeometry(0.05, 0.26, 3, 8).rotateX(0.25).translate(side * 0.225, 1.42, 0.03), shirt)),
-    at(new THREE.SphereGeometry(0.1, 14, 12).scale(0.88, 1.18, 1).translate(0, 1.82, 0.01), skin),
-    at(new THREE.SphereGeometry(0.111, 14, 9, 0, 7, 0, 1.8).scale(0.92, 1.12, 1.03).translate(0, 1.845, -0.014), hair),
-    at(new THREE.SphereGeometry(0.1, 12, 9).scale(0.96, 1.12, 0.8).translate(0, 1.825, -0.038), hair),
-    ...(long ? [at(new THREE.CapsuleGeometry(0.085, 0.14, 4, 12).scale(1.12, 1, 0.62).translate(0, 1.72, -0.055), hair)] : []),
-    ...[-1, 1].map((side) => at(new THREE.SphereGeometry(0.022, 6, 5).translate(side * 0.09, 1.81, 0), skin)),
-  ];
-}
+/** How big people look in the seats, and how high their feet would be. */
+const SEATED = { size: 0.84, up: 0.86 };
 
 /** Our own minibus, with a lit cabin that fills up as people board. */
 export class Minibus {
@@ -140,7 +127,7 @@ export class Minibus {
     }
     for (const x of [-0.12, 0.12]) for (const z of [-1.6, 0.5]) inside.push(tube(0.016, 1.36, x, 1.66, z, 0xc8a63a, 7));
     for (const x of [-0.42, 0.42]) inside.push(paint(new THREE.CylinderGeometry(0.014, 0.014, 5, 6).rotateX(Math.PI / 2).translate(x, 2.24, -0.4), 0xc8c8c4));
-    inside.push(...sitter(-0.48, 2.32, 0x9db4c6, SKIN[1], 0x6a645e), soft(0.44, 0.7, 0.1, -0.48, 1.42, 2.1, 0x26282b, 0.045), paint(new THREE.TorusGeometry(0.2, 0.018, 6, 20).rotateX(-0.9).translate(-0.48, 1.42, 2.72), 0x0c0c0c));
+    inside.push(statue(DRIVER, { arms: [1.25, 1.25], legs: false }).scale(SEATED.size, SEATED.size, SEATED.size).translate(-0.48, SEATED.up, 2.36), soft(0.44, 0.7, 0.1, -0.48, 1.42, 2.1, 0x26282b, 0.045), paint(new THREE.TorusGeometry(0.2, 0.018, 6, 20).rotateX(-0.9).translate(-0.48, 1.42, 2.72), 0x0c0c0c));
     this.body.add(new THREE.Mesh(merge(inside), cabin));
     this.body.add(new THREE.Mesh(merge([-0.45, 0.45].map((x) => box(0.09, 0.03, 4.6, x, 2.3, -0.4, new THREE.Color(0.95, 1.05, 0.95)))), mats.lit));
 
@@ -172,12 +159,12 @@ export class Minibus {
 
     for (let i = 0; i < SEATS; i++) {
       const { x, z } = seatAt(i);
-      const person = new THREE.Mesh(merge(sitter(0, 0, SHIRTS[(i * 5) % SHIRTS.length], SKIN[i % 3], [0x120f0d, 0x1b1613, 0x5e5751][i % 5 === 4 ? 2 : i % 2], i % 3 === 1)), cabin);
+      const person = new THREE.Mesh(statue(lookOf(i * 3 + 2), { legs: false }), cabin);
       // No two people sit quite the same
       const [tall, wide, turn] = [1.7, 2.9, 4.3].map((k) => Math.sin((i + 1) * k));
-      person.position.set(x, 0, z);
+      person.position.set(x, SEATED.up, z);
       person.rotation.set(0, turn * 0.22, wide * 0.03);
-      person.scale.set(1 + wide * 0.08, 1 + tall * 0.024, 1);
+      person.scale.setScalar(SEATED.size * (1 + tall * 0.03));
       this.riders.push(person);
       this.body.add(person);
     }
@@ -226,7 +213,7 @@ export class Minibus {
     this.brake.color.copy(BRAKES[Number(braking)]);
     this.riders.forEach((person, i) => {
       person.visible = i < riders.length;
-      person.position.y = Math.abs(Math.sin(time * 5 + i * 1.7)) * Math.min(0.03, Math.abs(pace) * 0.002);
+      person.position.y = SEATED.up + Math.abs(Math.sin(time * 5 + i * 1.7)) * Math.min(0.03, Math.abs(pace) * 0.002);
     });
   }
 }
@@ -244,8 +231,7 @@ export function speedCheck() {
     ...[-0.75, 0.75].map((x) => paint(new THREE.TorusGeometry(0.3, 0.08, 6, 14).translate(x, 0.48, -1), 0x141414)),
     soft(1.2, 0.35, 0.3, 0, 0.85, -1, 0xf1f3f5, 0.1), box(0.5, 0.6, 0.45, -0.55, 1.15, -1, 0xf1f3f5), tube(0.03, 0.8, 0.6, 1.1, -1, 0x333333, 5),
     // The officer, holding a speed gun
-    soft(0.44, 0.65, 0.28, 1.6, 1.25, -0.5, 0x9fc0dd, 0.1), box(0.36, 0.8, 0.24, 1.6, 0.5, -0.5, 0x1b2230), ball(0.15, 1.6, 1.78, -0.5, 0xd9a888), tube(0.19, 0.1, 1.6, 1.92, -0.5, 0x1b2230, 12),
-    box(0.1, 0.1, 0.6, 1.75, 1.45, -0.2, 0x9fc0dd), box(0.14, 0.18, 0.2, 1.75, 1.5, 0.15, 0x222222),
+    statue(OFFICER, { arms: [1.45, 0.3] }).scale(1.25, 1.25, 1.25).translate(1.6, 0, -0.5), soft(0.12, 0.17, 0.24, 1.37, 1, -0.06, 0x222222, 0.03),
     box(1.5, 0.95, 0.06, -1.9, 0.85, -0.4, 0x1a4fb0),
   ]);
   const blue = new THREE.MeshBasicMaterial(), red = new THREE.MeshBasicMaterial();

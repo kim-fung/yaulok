@@ -236,12 +236,12 @@ function missionEvent(event: SimEvent, goal: string) {
 function onEvent(event: SimEvent) {
   if (event.type === "boarded") {
     const { spot } = event.group;
-    people.walk(new THREE.Vector3(spot.x - spot.nx * 0.6, 0, spot.z - spot.nz * 0.6), bus.doorway(), event.person.id, false);
+    people.walk(new THREE.Vector3(spot.x - spot.nx * 0.6, 0, spot.z - spot.nz * 0.6), bus.doorway(), event.person.id, false, event.person.regular);
   } else if (event.type === "alighted") {
     const edge = place.kerb(sim.bus.x, sim.bus.z);
     const from = bus.doorway();
     const along = (Math.random() - 0.5) * 7;
-    people.walk(from, new THREE.Vector3(sim.bus.x - edge.nx * (edge.distance + 2.6) + edge.nz * along, 0, sim.bus.z - edge.nz * (edge.distance + 2.6) + edge.nx * along), event.rider.id, true);
+    people.walk(from, new THREE.Vector3(sim.bus.x - edge.nx * (edge.distance + 2.6) + edge.nz * along, 0, sim.bus.z - edge.nz * (edge.distance + 2.6) + edge.nx * along), event.rider.id, true, event.rider.regular);
   }
   if (!playing) return;
   if (attempt) {

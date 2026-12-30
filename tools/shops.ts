@@ -1,5 +1,6 @@
 /** The insides of shops, built in full so that they can be photographed for the game. The opening is 5.4 m by 3 m at z = 0. */
 import * as THREE from "three";
+import { keeper, statue } from "../src/figures.ts";
 
 export const SHOPS = ["cafe", "roast", "pharmacy", "fruit", "store", "gold", "shoes", "seafood", "electrical", "noodles", "shutter", "entrance"] as const;
 export type Shop = (typeof SHOPS)[number];
@@ -158,22 +159,10 @@ export function buildShop(shop: Shop, { shutter, merge }: Kit) {
   }
 
   function person(x: number, z: number, { shirt = 0xe8e8e4 as THREE.ColorRepresentation, apron = 0 as THREE.ColorRepresentation, turn = 0, sits = false } = {}) {
-    const y = sits ? -0.38 : 0;
-    const skin = pick([0xd9a888, 0xc99676, 0xe0b090]);
-    const place = (a: number, b: number) => [x + Math.cos(turn) * a + Math.sin(turn) * b, z - Math.sin(turn) * a + Math.cos(turn) * b] as const;
-    if (!sits) for (const side of [-0.09, 0.09]) { const [a, b] = place(side, 0); put("matt", new THREE.CapsuleGeometry(0.075, 0.66, 4, 10), a, 0.44, b, 0x2a2d36); }
-    put("matt", new THREE.LatheGeometry([[0, 0], [0.17, 0.02], [0.155, 0.2], [0.185, 0.42], [0.17, 0.52], [0.06, 0.58], [0.055, 0.66]].map(([r, v]) => new THREE.Vector2(r, v)), 18).scale(1.12, 1, 0.72), x, y + 0.84, z, shirt, turn);
-    if (apron) put("matt", new THREE.CylinderGeometry(0.19, 0.2, 0.72, 16, 1, true, -1, 2).scale(1.08, 1, 0.78), x, y + 0.95, z, apron, turn);
-    for (const side of [-1, 1]) {
-      const [a, b] = place(side * 0.225, 0.05), [c, d] = place(side * 0.2, 0.2);
-      put("matt", new THREE.CapsuleGeometry(0.048, 0.24, 4, 8), a, y + 1.2, b, shirt);
-      put("matt", new THREE.CapsuleGeometry(0.036, 0.22, 4, 8).rotateX(1.2), c, y + 1.03, d, skin, turn);
-    }
-    const [hx, hz] = place(0, 0.02), [kx, kz] = place(0, -0.012);
-    put("matt", new THREE.SphereGeometry(0.105, 18, 14).scale(0.86, 1.14, 0.98), hx, y + 1.59, hz, skin);
-    put("matt", new THREE.SphereGeometry(0.114, 18, 10, 0, 7, 0, 1.75).scale(0.9, 1.12, 1.02), kx, y + 1.615, kz, pick([0x15110f, 0x1f1712, 0x5a534d]));
+    const look = keeper(shirt, apron, Math.floor(random() * 20)), size = 1.2 * between(0.95, 1.05);
+    const g = statue(look, { arms: [between(0.3, 1.1), between(0.3, 1.1)], legs: sits ? 1.4 : 0 }).toNonIndexed();
+    parts.matt.push(g.scale(size, size, size).rotateY(turn).translate(x, sits ? 0.13 : 0, z));
   }
-
   function room(depth: number, wall: THREE.ColorRepresentation, floor: [string, string], { ceiling = 0xe8e8e4 as THREE.ColorRepresentation, tiled = false } = {}) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 256;
